@@ -1,55 +1,130 @@
-<?php
-// Shared "which league am I in?" logic. Include this at the top of any page
-// that depends on the selected league (before any HTML output):
-//
-//     require_once __DIR__ . '/../src/league_context.php';
-//     $league = current_league();
-//
-// The choice is stored in the session, so it follows the user from page to page.
-// Sample data for now; later replace $LEAGUES with the user's real leagues.
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+<?php
+// Shared logic for retrieving and selecting a user's leagues.
+
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/db.php';
+
+$pdo = db();
+$userId = (int) $_SESSION['user_id'];
+
+// Retrieve leagues that the logged-in user belongs to.
+$stmt = $pdo->prepare("
+    SELECT
+        l.league_id,
+        l.league_name,
+        l.season_year,
+        t.team_id,
+        t.team_name,
+        (
+            SELECT COUNT(*)
+            FROM team t2
+            WHERE t2.league_id = l.league_id
+        ) AS team_count
+    FROM league l
+    JOIN team t ON l.league_id = t.league_id
+    WHERE t.user_id = :user_id
+    ORDER BY l.league_id
+");
+
+$stmt->execute(['user_id' => $userId]);
+
+$LEAGUES = [];
+
+// Convert database results into the existing league format.
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $id = (int) $row['league_id'];
+
+    $LEAGUES[$id] = [
+        'id' => $id,
+        'name' => $row['league_name'],
+        'team' => $row['team_name'],
+        'team_id' => (int) $row['team_id'],
+        'season' => (int) $row['season_year'],
+        'teams' => (int) $row['team_count'],
+        'record' => '0-0',
+        'rank' => 0
+    ];
 }
 
-// id => details
-$LEAGUES = [
-    1 => ['id' => 1, 'name' => 'League 1',  'team' => 'League 1',  'teams' => 10, 'record' => '5-2', 'rank' => 2],
-    2 => ['id' => 2, 'name' => 'League 2', 'team' => 'League 2', 'teams' => 8,  'record' => '3-4', 'rank' => 6],
-];
+// Switch leagues only if the user belongs to that league.
+if (isset($_GET['league'])
+    && isset($LEAGUES[(int) $_GET['league']])) {
 
-// A page can switch league with ?league=ID (used by the dropdowns).
-if (isset($_GET['league']) && isset($LEAGUES[(int) $_GET['league']])) {
     $_SESSION['league_id'] = (int) $_GET['league'];
 }
 
-// Returns the selected league, defaulting to the first one.
+// Remove an invalid or outdated league selection.
+if (isset($_SESSION['league_id'])
+    && !isset($LEAGUES[$_SESSION['league_id']])) {
+
+    unset($_SESSION['league_id']);
+}
+
+// Automatically select the first league.
+if (!isset($_SESSION['league_id']) && !empty($LEAGUES)) {
+    $_SESSION['league_id'] = array_key_first($LEAGUES);
+}
+
+// Return the currently selected league.
 function current_league(): array
 {
     global $LEAGUES;
-    $id = $_SESSION['league_id'] ?? array_key_first($LEAGUES);
-    return $LEAGUES[$id] ?? reset($LEAGUES);
+
+    $id = $_SESSION['league_id'] ?? null;
+
+    return $LEAGUES[$id] ?? [
+        'id' => 0,
+        'name' => 'No League Selected',
+        'team' => 'No Team',
+        'team_id' => 0,
+        'season' => 2026,
+        'teams' => 0,
+        'record' => '0-0',
+        'rank' => 0
+    ];
 }
 
-// Prints a league dropdown that reloads the page when changed.
-// $keep = other query params to preserve, e.g. ['status' => 'available'].
+// Print the league selection dropdown.
 function league_select(array $keep = []): void
 {
     global $LEAGUES;
+
     $current = current_league()['id'];
+
+    if (empty($LEAGUES)) {
+        echo '<a href="/leagues.php" class="btn-small primary">
+                Create or Join a League
+              </a>';
+        return;
+    }
 ?>
     <form method="get">
         <?php foreach ($keep as $k => $v): ?>
-            <input type="hidden" name="<?= htmlspecialchars($k) ?>" value="<?= htmlspecialchars((string) $v) ?>">
+            <input type="hidden"
+                name="<?= htmlspecialchars($k) ?>"
+                value="<?= htmlspecialchars((string) $v) ?>">
         <?php endforeach; ?>
-        <select class="team-select" name="league" aria-label="Choose league" onchange="this.form.submit()">
+
+        <select class="team-select"
+            name="league"
+            aria-label="Choose league"
+            onchange="this.form.submit()">
+
             <?php foreach ($LEAGUES as $l): ?>
-                <option value="<?= $l['id'] ?>" <?= $l['id'] === $current ? 'selected' : '' ?>>
+                <option value="<?= $l['id'] ?>"
+                    <?= $l['id'] === $current ? 'selected' : '' ?>>
+
                     <?= htmlspecialchars($l['name']) ?>
+
                 </option>
             <?php endforeach; ?>
+
         </select>
-        <noscript><button type="submit" class="btn-small">Go</button></noscript>
+
+        <noscript>
+            <button type="submit" class="btn-small">Go</button>
+        </noscript>
     </form>
 <?php
 }

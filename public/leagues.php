@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
 require_once __DIR__ . '/../src/db.php';
 
@@ -67,10 +68,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                 'user_id' => $userId
             ]);
 
-            $pdo->commit();
+           $pdo->commit();
 
-            header('Location: leagues.php?created=1');
-            exit;
+        $_SESSION['league_id'] = $leagueId;
+
+        header('Location: leagues.php?created=1');
+        exit;
 
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) {
