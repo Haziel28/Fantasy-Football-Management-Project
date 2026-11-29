@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     $leagueName = trim($_POST['league_name'] ?? '');
     $teamName = trim($_POST['team_name'] ?? '');
     $seasonYear = 2026;
+    $inviteCode = strtoupper(bin2hex(random_bytes(6)));
 
     if (!hash_equals($_SESSION['csrf_token'],
         $_POST['csrf_token'] ?? '')) {
@@ -39,17 +40,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 
             // Create the league
             $stmt = $pdo->prepare("
-                INSERT INTO league
-                    (league_name, season_year, user_id)
-                VALUES
-                    (:league_name, :season_year, :user_id)
-                RETURNING league_id
-            ");
+    INSERT INTO league
+        (league_name, season_year, user_id, invite_code)
+    VALUES
+        (:league_name, :season_year, :user_id, :invite_code)
+    RETURNING league_id
+");
+
+        $stmt->execute([
+    'league_name' => $leagueName,
+    'season_year' => $seasonYear,
+    'user_id' => $userId,
+    'invite_code' => $inviteCode
+]);
 
             $stmt->execute([
                 'league_name' => $leagueName,
                 'season_year' => $seasonYear,
-                'user_id' => $userId
+                'user_id' => $userId,
+                'invite_code' => $inviteCode
             ]);
 
             $leagueId = (int) $stmt->fetchColumn();
@@ -203,6 +212,16 @@ $current = current_league();
                         <div><small>Rank</small><strong>#<?= (int) $current['rank'] ?></strong></div>
                         <div><small>Teams</small><strong><?= (int) $current['teams'] ?></strong></div>
                     </div>
+
+
+            <?php if ($current['id'] !== 0): ?>
+            <div class="league-invite">
+            <small>Invitation Code</small>
+            <strong><?= htmlspecialchars($current['invite_code'] ?? '') ?></strong>
+                <p>Share this code with friends to join your league.</p>
+                </div>
+            <?php endif;    ?>
+
 
                     <div class="league-actions">
                         <a href="team.php" class="btn-small primary">My Team</a>

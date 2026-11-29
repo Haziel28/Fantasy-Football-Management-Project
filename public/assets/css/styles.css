@@ -1,17 +1,17 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap");
 
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-family: 'Poppins', sans-serif;
+    font-family: "Poppins", sans-serif;
 }
+
 a {
     text-decoration: none;
 }
 
-/*Login Page*/
-
+/* Login Page */
 .login-page {
     display: flex;
     justify-content: center;
@@ -19,6 +19,7 @@ a {
     min-height: 100vh;
     background: #dfdfdf;
 }
+
 .login-page .login-box {
     display: flex;
     justify-content: center;
@@ -28,15 +29,18 @@ a {
     height: 480px;
     padding: 30px;
 }
+
 .login-page .login-header {
     text-align: center;
     margin: 20px 0 40px 0;
 }
+
 .login-page .login-header header {
     color: #333;
     font-size: 30px;
     font-weight: 600;
 }
+
 .login-page .input-box .input-field {
     width: 100%;
     height: 60px;
@@ -49,19 +53,24 @@ a {
     outline: none;
     transition: .3s;
 }
+
 .login-page .input-field::placeholder {
     font-weight: 500;
     color: #222;
 }
+
 .login-page .input-field:focus {
     width: 105%;
 }
+
 .login-page a:hover {
     text-decoration: underline;
 }
+
 .login-page .input-submit {
     position: relative;
 }
+
 .login-page .submit-btn {
     width: 100%;
     height: 60px;
@@ -72,22 +81,24 @@ a {
     cursor: pointer;
     transition: .3s;
 }
+
 .login-page .submit-btn:hover {
     background: #000;
     transform: scale(1.05, 1);
 }
+
 .login-page .sign-up-link {
     text-align: center;
     font-size: 15px;
     margin-top: 20px;
 }
+
 .login-page .sign-up-link a {
     color: #000;
     font-weight: 600;
 }
 
 /* Dashboard Page */
-
 .dashboard-page {
     background-color: #eef2f7;
     color: #111827;
@@ -95,20 +106,20 @@ a {
 }
 
 /* Sidebar */
+.dashboard-page .sidebar {
+    width: 280px;
+    height: 100vh;
+    background-color: #111827;
+    color: white;
+    position: fixed;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 12px;
+    overflow-y: auto;
+}
 
-    .dashboard-page .sidebar {
-        width: 280px;
-        height: 100vh;
-        background-color: #111827;
-        color: white;
-        position: fixed;
-        top: 0;
-        left: 0;
-        display: flex;
-        flex-direction: column;
-        padding: 20px 12px;
-        overflow-y: auto;
-    }
 .dashboard-page .logo {
     display: flex;
     align-items: center;
@@ -167,9 +178,7 @@ a {
     padding-top: 20px;
 }
 
-
 /* Main Content */
-
 .dashboard-page .main-content {
     margin-left: 280px;
     min-height: 100vh;
@@ -181,9 +190,7 @@ a {
     margin: 0 auto;
 }
 
-
 /* Dashboard Heading */
-
 .dashboard-page .welcome-section {
     display: flex;
     justify-content: space-between;
@@ -197,9 +204,7 @@ a {
     margin-bottom: 8px;
 }
 
-
 /* Summary Cards */
-
 .dashboard-page .stats-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -263,9 +268,7 @@ a {
     color: #16a34a;
 }
 
-
 /* Dashboard Panels */
-
 .dashboard-page .dashboard-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -297,9 +300,7 @@ a {
     font-size: 14px;
 }
 
-
 /* My Teams */
-
 .dashboard-page .team-row {
     display: flex;
     justify-content: space-between;
@@ -362,9 +363,7 @@ a {
     text-align: right;
 }
 
-
 /* Current Matchup */
-
 .dashboard-page .matchup {
     display: flex;
     justify-content: space-between;
@@ -428,9 +427,7 @@ a {
     font-size: 14px;
 }
 
-
 /* League Standings */
-
 .dashboard-page .table-wrapper {
     overflow-x: auto;
 }
@@ -456,9 +453,7 @@ a {
     background-color: #dcfce7;
 }
 
-
 /* Responsiveness */
-
 @media (max-width: 1200px) {
     .dashboard-page .stats-grid {
         grid-template-columns: repeat(2, 1fr);
@@ -507,6 +502,7 @@ a {
         grid-template-columns: 1fr;
     }
 }
+
 .dashboard-page .team-controls {
     display: flex;
     align-items: center;
@@ -599,7 +595,6 @@ a {
 }
 
 /* Position badges */
-
 .dashboard-page .pos-badge {
     display: inline-block;
     padding: 3px 10px;
@@ -629,7 +624,6 @@ a {
 }
 
 /* Small buttons */
-
 .dashboard-page .btn-small {
     padding: 7px 14px;
     border: 1px solid #e2e8f0;
@@ -656,49 +650,48 @@ a {
 }
 
 /* Leagues page */
- 
 .dashboard-page .leagues-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: 22px;
     align-items: start;
 }
- 
+
 .dashboard-page .league-facts {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 16px;
     margin-bottom: 22px;
 }
- 
+
 .dashboard-page .league-facts small {
     display: block;
     color: #64748b;
     margin-bottom: 4px;
 }
- 
+
 .dashboard-page .league-facts strong {
     font-size: 20px;
 }
- 
+
 .dashboard-page .league-actions {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
 }
- 
+
 .dashboard-page .league-actions a.btn-small {
     display: inline-block;
 }
- 
+
 .dashboard-page .league-list {
     list-style: none;
 }
- 
+
 .dashboard-page .league-list li + li {
     margin-top: 10px;
 }
- 
+
 .dashboard-page .league-item {
     width: 100%;
     display: flex;
@@ -714,32 +707,29 @@ a {
     cursor: pointer;
     transition: 0.2s;
 }
- 
+
 .dashboard-page .league-item:hover {
     border-color: #2563eb;
 }
- 
+
 .dashboard-page .league-item.selected {
     border-color: #2563eb;
     background-color: #eff6ff;
 }
- 
+
 .dashboard-page .league-item small {
     display: block;
     color: #64748b;
     margin-top: 2px;
 }
- 
+
 @media (max-width: 900px) {
     .dashboard-page .leagues-layout {
         grid-template-columns: 1fr;
     }
-}    
+}
 
-/* ===========================
-   MATCHUPS PAGE
-=========================== */
-
+/* MATCHUPS PAGE */
 .dashboard-page .matchups-heading {
     flex-wrap: wrap;
 }
@@ -754,15 +744,11 @@ a {
     margin: -10px 0 20px;
 }
 
-/* Matchup Grid */
-
 .dashboard-page .matchups-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px;
 }
-
-/* Individual Matchup Card */
 
 .dashboard-page .matchup-card {
     border: 1px solid #e2e8f0;
@@ -771,14 +757,10 @@ a {
     background: #fff;
 }
 
-/* Highlight User Matchup */
-
 .dashboard-page .matchup-card.my-matchup {
     border-color: #2563eb;
     background: #f8fbff;
 }
-
-/* Matchup Card Header */
 
 .dashboard-page .matchup-card-header {
     display: flex;
@@ -796,8 +778,6 @@ a {
     margin-right: 6px;
 }
 
-/* My Matchup Label */
-
 .dashboard-page .matchup-my-label {
     background: #dbeafe;
     color: #1d4ed8;
@@ -806,8 +786,6 @@ a {
     font-size: 12px;
     font-weight: 600;
 }
-
-/* Team Rows */
 
 .dashboard-page .matchup-team-row {
     display: flex;
@@ -822,21 +800,15 @@ a {
     overflow-wrap: anywhere;
 }
 
-/* Scores */
-
 .dashboard-page .matchup-team-row strong {
     font-size: 19px;
     white-space: nowrap;
 }
 
-/* Responsive Layout */
-
 @media (max-width: 750px) {
-
     .dashboard-page .matchups-grid {
         grid-template-columns: 1fr;
     }
-
 }
 
 /* Shared report tables: Standings and Trade History */
@@ -923,20 +895,16 @@ a {
 }
 
 /* Standings Page */
-
 .standings-page .standings-subtitle {
     color: #64748b;
     font-size: 14px;
     margin-top: 5px;
 }
 
-/* League Selection */
 .standings-page .standings-select {
     min-width: 220px;
     font-size: 14px;
 }
-
-/* Standings Table Panel */
 
 .standings-page .standings-panel {
     min-height: 350px;
@@ -950,8 +918,6 @@ a {
     font-size: 13px;
     font-weight: 600;
 }
-
-/* Ranking Badges */
 
 .standings-page .rank {
     display: inline-flex;
@@ -984,20 +950,13 @@ a {
     background-color: #fffcf0;
 }
 
-
-/* 
-   TRADE HISTORY PAGE
-    */
-
-/* Page Heading */
-
+/* TRADE HISTORY PAGE */
 .trade-history-page .trade-subtitle {
     color: #64748b;
     font-size: 14px;
     margin-top: 5px;
 }
 
-/* Filter Panel */
 .trade-history-page .trade-select {
     min-width: 170px;
     color: #334155;
@@ -1007,8 +966,6 @@ a {
     display: flex;
     gap: 12px;
 }
-
-/* Trade History Panel */
 
 .trade-history-page .trade-history-panel {
     min-height: 350px;
@@ -1023,8 +980,6 @@ a {
     font-weight: 600;
 }
 
-/* Player Exchange */
-
 .trade-history-page .trade-players {
     display: flex;
     align-items: center;
@@ -1035,8 +990,6 @@ a {
     color: #2563eb;
     font-size: 12px;
 }
-
-/* Trade Status Badges */
 
 .trade-history-page .trade-status {
     display: inline-block;
@@ -1062,8 +1015,6 @@ a {
     color: #b91c1c;
 }
 
-/* Responsive Layout */
-
 @media (max-width: 900px) {
     .standings-page .standings-select {
         width: 100%;
@@ -1072,8 +1023,8 @@ a {
     .trade-history-page .trade-filters {
         flex-wrap: wrap;
     }
-
 }
+
 @media (max-width: 600px) {
     .trade-history-page .trade-filters {
         flex-direction: column;
@@ -1082,4 +1033,77 @@ a {
     .trade-history-page .trade-select {
         width: 100%;
     }
+}
+
+/* Create League */
+.dashboard-page .create-league-panel {
+    min-height: 0;
+    margin-bottom: 22px;
+}
+
+.dashboard-page .create-league-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 500px;
+}
+
+.dashboard-page .create-league-form .input-field {
+    width: 100%;
+    height: 48px;
+    padding: 12px 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background-color: #f8fafc;
+    color: #111827;
+    font-size: 14px;
+    transition: 0.2s;
+}
+
+.dashboard-page .create-league-form .input-field::placeholder,
+.dashboard-page .create-league-form p {
+    color: #64748b;
+}
+
+.dashboard-page .create-league-form .input-field:focus {
+    border-color: #2563eb;
+    background-color: white;
+    outline: 2px solid #dbeafe;
+    outline-offset: 1px;
+}
+
+.dashboard-page .create-league-form p {
+    font-size: 14px;
+}
+
+.dashboard-page .create-league-form .btn-small {
+    align-self: flex-start;
+    padding: 12px 22px;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+
+/* League invitation */
+
+.dashboard-page .league-invite {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 22px;
+}
+
+.dashboard-page .league-invite small,
+.dashboard-page .league-invite p {
+    color: #64748b;
+    font-size: 13px;
+}
+
+.dashboard-page .league-invite strong {
+    display: block;
+    color: #2563eb;
+    font-size: 22px;
+    letter-spacing: 2px;
+    margin: 6px 0;
 }

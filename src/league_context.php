@@ -14,6 +14,7 @@ $stmt = $pdo->prepare("
         l.league_id,
         l.league_name,
         l.season_year,
+        l.invite_code,
         t.team_id,
         t.team_name,
         (
@@ -41,6 +42,7 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         'team' => $row['team_name'],
         'team_id' => (int) $row['team_id'],
         'season' => (int) $row['season_year'],
+        'invite_code' => $row['invite_code'],
         'teams' => (int) $row['team_count'],
         'record' => '0-0',
         'rank' => 0
@@ -79,6 +81,7 @@ function current_league(): array
         'team' => 'No Team',
         'team_id' => 0,
         'season' => 2026,
+        'invite_code' => '',
         'teams' => 0,
         'record' => '0-0',
         'rank' => 0
