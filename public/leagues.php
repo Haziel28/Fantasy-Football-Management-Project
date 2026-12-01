@@ -95,6 +95,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     }
 }
 
+
+ // Join an existing league
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_POST['join_league'])) {
+
+    $inviteCode = strtoupper(trim($_POST['invite_code'] ?? ''));
+    $teamName = trim($_POST['team_name'] ?? '');
+
+    if (!hash_equals($_SESSION['csrf_token'],
+        $_POST['csrf_token'] ?? '')) {
+        $errors[] = "Invalid form submission.";
+    }
+
+    if (!preg_match('/^[A-F0-9]{12}$/', $inviteCode)) {
+        $errors[] = "Enter a valid invitation code.";
+    }
+
+    if ($teamName === '' || strlen($teamName) > 100) {
+        $errors[] = "Enter a valid team name.";
+    }
+
+    if (!$errors) {
+        $pdo = db();
+
+        try {
+            $stmt = $pdo->prepare("
+                SELECT league_id
+                FROM league
+                WHERE invite_code = :invite_code
+            ");
+
+            $stmt->execute([
+                'invite_code' => $inviteCode
+            ]);
+
+            $leagueId = $stmt->fetchColumn();
+
+            if ($leagueId === false) {
+                $errors[] = "Invitation code not found.";
+            } else {
+                $stmt = $pdo->prepare("
+                    INSERT INTO team
+                        (team_name, league_id, user_id)
+                    VALUES
+                        (:team_name, :league_id, :user_id)
+                    ON CONFLICT (league_id, user_id)
+                    DO NOTHING
+                    RETURNING team_id
+                ");
+
+                $stmt->execute([
+                    'team_name' => $teamName,
+                    'league_id' => $leagueId,
+                    'user_id' => $userId
+                ]);
+
+                if ($stmt->fetchColumn() === false) {
+                    $errors[] = "You already belong to this league.";
+                } else {
+                    $_SESSION['league_id'] = (int) $leagueId;
+
+                    header('Location: leagues.php?joined=1');
+                    exit;
+                }
+            }
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            $errors[] = "Unable to join league.";
+        }
+    }
+}
+
+
 // Existing league selection
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && !isset($_POST['create_league'])
@@ -191,6 +265,52 @@ $current = current_league();
             name="create_league"
             class="btn-small primary">
             Create League
+        </button>
+
+    </form>
+
+</div>
+
+
+<div class="panel create-league-panel">
+
+    <div class="panel-header">
+        <h2>Join a League</h2>
+    </div>
+
+    <?php if (isset($_GET['joined'])): ?>
+        <p style="color: green;">
+            League joined successfully!
+        </p>
+    <?php endif; ?>
+
+    <form method="POST" class="create-league-form">
+
+        <input type="hidden" name="csrf_token"
+            value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+        <div class="input-box">
+            <input type="text"
+                name="invite_code"
+                class="input-field"
+                placeholder="Invitation Code"
+                maxlength="12"
+                required>
+        </div>
+
+        <div class="input-box">
+            <input type="text"
+                name="team_name"
+                class="input-field"
+                placeholder="Your Team Name"
+                maxlength="100"
+                required>
+        </div>
+
+        <button type="submit"
+            name="join_league"
+            class="btn-small primary">
+            Join League
         </button>
 
     </form>
