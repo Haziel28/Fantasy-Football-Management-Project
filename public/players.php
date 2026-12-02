@@ -1,37 +1,49 @@
 <?php
+require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
+require_once __DIR__ . '/../src/db.php';
 
 $league = current_league();
 $leagueId = $league['id'];
+$seasonYear = $league['season'];
+$week = 1;
 
-
-require_once __DIR__ . '/../src/db.php';
-
-
- // Get real NFL players and their 2026 fantasy points
-$stmt = db()->query("
+// Retrieve players, fantasy points and ownership.
+$stmt = db()->prepare("
     SELECT
         p.player_id,
         p.player_name,
         p.position,
         p.nfl_team,
-        COALESCE(SUM(s.fantasy_points), 0) AS season_points
+        COALESCE(s.season_points, 0) AS season_points,
+        o.team_name AS owner
     FROM player p
-    LEFT JOIN player_game_stat s
-        ON p.player_id = s.player_id
-        AND s.season_year = 2026
+    LEFT JOIN (
+        SELECT player_id, SUM(fantasy_points) AS season_points
+        FROM player_game_stat
+        WHERE season_year = :season_year
+        GROUP BY player_id
+    ) s ON p.player_id = s.player_id
+    LEFT JOIN (
+        SELECT r.player_id, t.team_name
+        FROM roster_slot r
+        JOIN team t ON r.team_id = t.team_id
+        WHERE t.league_id = :league_id
+            AND r.week_number = :week_number
+            AND r.player_id IS NOT NULL
+    ) o ON p.player_id = o.player_id
     WHERE p.sleeper_player_id IS NOT NULL
-    GROUP BY
-        p.player_id,
-        p.player_name,
-        p.position,
-        p.nfl_team
     ORDER BY season_points DESC, p.player_name
 ");
 
+$stmt->execute([
+    'season_year' => $seasonYear,
+    'league_id' => $leagueId,
+    'week_number' => $week
+]);
+
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Convert database rows into the existing table format
 $players = [];
 
 foreach ($rows as $row) {
@@ -40,30 +52,33 @@ foreach ($rows as $row) {
         $row['position'],
         $row['nfl_team'] ?? 'FA',
         (float) $row['season_points'],
-        null
+        $row['owner'],
+        (int) $row['player_id']
     ];
 }
 
+// Player status filters.
+$validFilters = [
+    'available' => 'Available (not on a team)',
+    'rostered' => 'On a team',
+    'all' => 'All players'
+];
 
-
-// Filter: available (default), rostered, all
-$validFilters = ['available' => 'Available (not on a team)', 'rostered' => 'On a team', 'all' => 'All players'];
 $filter = $_GET['status'] ?? 'all';
+
 if (!array_key_exists($filter, $validFilters)) {
-    $filter = 'available';
+    $filter = 'all';
 }
 
 $shown = array_values(array_filter($players, function ($p) use ($filter) {
     return match ($filter) {
         'available' => $p[4] === null,
-        'rostered'  => $p[4] !== null,
-        default     => true,
+        'rostered' => $p[4] !== null,
+        default => true,
     };
 }));
-
-// Sort by season points, highest first
-usort($shown, fn($a, $b) => $b[3] <=> $a[3]);
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -142,7 +157,7 @@ usort($shown, fn($a, $b) => $b[3] <=> $a[3]);
                                     </tr>
                                 <?php endif; ?>
 
-                                <?php foreach ($shown as [$name, $pos, $nfl, $points, $owner]): ?>
+                                <?php foreach ($shown as [$name, $pos, $nfl, $points, $owner, $playerId]): ?>
                                     <tr>
                                         <td>
                                             <div class="player-name"><?= htmlspecialchars($name) ?></div>
@@ -154,7 +169,7 @@ usort($shown, fn($a, $b) => $b[3] <=> $a[3]);
                                         <td><?= $owner === null ? 'Available' : htmlspecialchars($owner) ?></td>
                                         <td class="num"><?= number_format($points, 1) ?></td>
                                         <td class="action">
-                                            <?php if ($owner === null): ?>
+                                           <?php if ($owner === null && $leagueId !== 0): ?>
                                                 <button type="button" class="btn-small primary">Add player</button>
                                             <?php endif; ?>
                                         </td>
