@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
 require_once __DIR__ . '/../src/db.php';
+require_once __DIR__ . '/../src/roster.php';
 
 $userId = (int) $_SESSION['user_id'];
 $errors = [];
@@ -10,7 +11,8 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Create a new fantasy league
+
+ // Create a new fantasy league
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && isset($_POST['create_league'])) {
 
@@ -40,19 +42,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 
             // Create the league
             $stmt = $pdo->prepare("
-    INSERT INTO league
-        (league_name, season_year, user_id, invite_code)
-    VALUES
-        (:league_name, :season_year, :user_id, :invite_code)
-    RETURNING league_id
-");
-
-        $stmt->execute([
-    'league_name' => $leagueName,
-    'season_year' => $seasonYear,
-    'user_id' => $userId,
-    'invite_code' => $inviteCode
-]);
+                INSERT INTO league
+                    (league_name, season_year, user_id, invite_code)
+                VALUES
+                    (:league_name, :season_year, :user_id, :invite_code)
+                RETURNING league_id
+            ");
 
             $stmt->execute([
                 'league_name' => $leagueName,
@@ -69,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                     (team_name, league_id, user_id)
                 VALUES
                     (:team_name, :league_id, :user_id)
+                RETURNING team_id
             ");
 
             $stmt->execute([
@@ -77,12 +73,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                 'user_id' => $userId
             ]);
 
-           $pdo->commit();
+            $teamId = (int) $stmt->fetchColumn();
 
-        $_SESSION['league_id'] = $leagueId;
+            // Initialize weekly roster slots
+            initialize_roster($pdo, $teamId);
 
-        header('Location: leagues.php?created=1');
-        exit;
+            $pdo->commit();
+
+            $_SESSION['league_id'] = $leagueId;
+
+            header('Location: leagues.php?created=1');
+            exit;
 
         } catch (PDOException $e) {
             if ($pdo->inTransaction()) {
@@ -96,7 +97,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 }
 
 
- // Join an existing league
+ 
+// Join an existing league
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && isset($_POST['join_league'])) {
 
@@ -120,6 +122,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         $pdo = db();
 
         try {
+            $pdo->beginTransaction();
+
             $stmt = $pdo->prepare("
                 SELECT league_id
                 FROM league
@@ -134,6 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 
             if ($leagueId === false) {
                 $errors[] = "Invitation code not found.";
+                $pdo->rollBack();
             } else {
                 $stmt = $pdo->prepare("
                     INSERT INTO team
@@ -151,9 +156,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                     'user_id' => $userId
                 ]);
 
-                if ($stmt->fetchColumn() === false) {
+                $teamId = $stmt->fetchColumn();
+
+                if ($teamId === false) {
                     $errors[] = "You already belong to this league.";
+                    $pdo->rollBack();
                 } else {
+                    initialize_roster($pdo, (int) $teamId);
+
+                    $pdo->commit();
+
                     $_SESSION['league_id'] = (int) $leagueId;
 
                     header('Location: leagues.php?joined=1');
@@ -162,6 +174,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
             }
 
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+
             error_log($e->getMessage());
             $errors[] = "Unable to join league.";
         }
