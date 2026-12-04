@@ -2,13 +2,72 @@
 require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
 require_once __DIR__ . '/../src/db.php';
+require_once __DIR__ . '/../src/roster.php';
 
 $league = current_league();
-$leagueId = $league['id'];
+$leagueId = (int) $league['id'];
 $seasonYear = $league['season'];
 $week = 1;
+$errors = [];
 
-// Retrieve players, fantasy points and ownership.
+// Player status filters
+$validFilters = [
+    'available' => 'Available (not on a team)',
+    'rostered' => 'On a team',
+    'all' => 'All players'
+];
+
+$filter = $_GET['status'] ?? 'all';
+
+if (!is_string($filter) || !array_key_exists($filter, $validFilters)) {
+    $filter = 'all';
+}
+
+// Handle player additions
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_POST['add_player'])) {
+
+    $playerId = filter_var(
+        $_POST['player_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    $submittedLeague = filter_var(
+        $_POST['league_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    if (!csrf_valid()) {
+        $errors[] = "Invalid form submission.";
+    } elseif ($leagueId === 0) {
+        $errors[] = "You must join a league first.";
+    } elseif ($submittedLeague !== $leagueId) {
+        $errors[] = "Your selected league has changed. Please try again.";
+    } elseif ($playerId === false || $playerId <= 0) {
+        $errors[] = "Invalid player.";
+    } else {
+        try {
+            add_player(
+                db(),
+                $leagueId,
+                (int) $_SESSION['user_id'],
+                $playerId,
+                $week
+            );
+
+            header('Location: players.php?added=1&status=' . urlencode($filter));
+            exit;
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            $errors[] = "Unable to add player.";
+        } catch (RuntimeException $e) {
+            $errors[] = $e->getMessage();
+        }
+    }
+}
+
+// Retrieve players, fantasy points and ownership
 $stmt = db()->prepare("
     SELECT
         p.player_id,
@@ -19,13 +78,17 @@ $stmt = db()->prepare("
         o.team_name AS owner
     FROM player p
     LEFT JOIN (
-        SELECT player_id, SUM(fantasy_points) AS season_points
+        SELECT
+            player_id,
+            SUM(fantasy_points) AS season_points
         FROM player_game_stat
         WHERE season_year = :season_year
         GROUP BY player_id
     ) s ON p.player_id = s.player_id
     LEFT JOIN (
-        SELECT r.player_id, t.team_name
+        SELECT
+            r.player_id,
+            t.team_name
         FROM roster_slot r
         JOIN team t ON r.team_id = t.team_id
         WHERE t.league_id = :league_id
@@ -57,19 +120,7 @@ foreach ($rows as $row) {
     ];
 }
 
-// Player status filters.
-$validFilters = [
-    'available' => 'Available (not on a team)',
-    'rostered' => 'On a team',
-    'all' => 'All players'
-];
-
-$filter = $_GET['status'] ?? 'all';
-
-if (!array_key_exists($filter, $validFilters)) {
-    $filter = 'all';
-}
-
+// Filter players by ownership
 $shown = array_values(array_filter($players, function ($p) use ($filter) {
     return match ($filter) {
         'available' => $p[4] === null,
@@ -77,10 +128,13 @@ $shown = array_values(array_filter($players, function ($p) use ($filter) {
         default => true,
     };
 }));
+
+$csrf = csrf_token();
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -89,7 +143,6 @@ $shown = array_values(array_filter($players, function ($p) use ($filter) {
 
     <link rel="stylesheet" href="/assets/css/styles.css">
 
-    <!-- Icons -->
     <link rel="stylesheet"
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 </head>
@@ -101,46 +154,94 @@ $shown = array_values(array_filter($players, function ($p) use ($filter) {
     include __DIR__ . '/../src/sidebar.php';
     ?>
 
-    <!-- Main body -->
     <div class="main-content">
 
         <main class="dashboard">
 
             <section class="welcome-section">
+
                 <h1>Players</h1>
 
                 <div class="team-controls">
-                    <!-- League picker (keeps the current status filter) -->
+
                     <?php league_select(['status' => $filter]); ?>
 
-                    <!-- Status filter (league comes from the session) -->
                     <form method="get">
-                        <select class="team-select" name="status" aria-label="Filter players"
-                                onchange="this.form.submit()">
+                        <select
+                            class="team-select"
+                            name="status"
+                            aria-label="Filter players"
+                            onchange="this.form.submit()">
+
                             <?php foreach ($validFilters as $value => $label): ?>
-                                <option value="<?= $value ?>" <?= $value === $filter ? 'selected' : '' ?>>
+
+                                <option
+                                    value="<?= htmlspecialchars($value) ?>"
+                                    <?= $value === $filter ? 'selected' : '' ?>>
+
                                     <?= htmlspecialchars($label) ?>
+
                                 </option>
+
                             <?php endforeach; ?>
+
                         </select>
-                        <noscript><button type="submit" class="btn-small">Apply</button></noscript>
+
+                        <noscript>
+                            <button type="submit" class="btn-small">
+                                Apply
+                            </button>
+                        </noscript>
+
                     </form>
+
                 </div>
+
             </section>
+
+            <?php if (isset($_GET['added'])): ?>
+
+                <p style="color: green; margin-bottom: 15px;">
+                    Player added successfully!
+                </p>
+
+            <?php endif; ?>
+
+            <?php foreach ($errors as $error): ?>
+
+                <p style="color: red; margin-bottom: 15px;">
+                    <?= htmlspecialchars($error) ?>
+                </p>
+
+            <?php endforeach; ?>
+
+            <?php if ($leagueId === 0): ?>
+
+                <p style="margin-bottom: 15px;">
+                    Create or join a league to add players to your team.
+                </p>
+
+            <?php endif; ?>
 
             <section class="lineup-stack">
 
                 <div class="panel">
+
                     <div class="panel-header">
+
                         <h2><?= htmlspecialchars($validFilters[$filter]) ?></h2>
+
                         <p class="panel-total">
                             <?= htmlspecialchars($league['name']) ?> &middot;
                             <strong><?= count($shown) ?></strong> players
                         </p>
+
                     </div>
 
                     <div class="table-wrapper">
+
                         <table>
+
                             <thead>
                                 <tr>
                                     <th>Player</th>
@@ -150,40 +251,104 @@ $shown = array_values(array_filter($players, function ($p) use ($filter) {
                                     <th></th>
                                 </tr>
                             </thead>
+
                             <tbody>
+
                                 <?php if (!$shown): ?>
+
                                     <tr>
-                                        <td class="empty-slot" colspan="5">No players match this filter.</td>
+                                        <td class="empty-slot" colspan="5">
+                                            No players match this filter.
+                                        </td>
                                     </tr>
+
                                 <?php endif; ?>
 
                                 <?php foreach ($shown as [$name, $pos, $nfl, $points, $owner, $playerId]): ?>
+
                                     <tr>
+
                                         <td>
-                                            <div class="player-name"><?= htmlspecialchars($name) ?></div>
-                                            <small><?= htmlspecialchars($nfl) ?></small>
+                                            <div class="player-name">
+                                                <?= htmlspecialchars($name) ?>
+                                            </div>
+
+                                            <small>
+                                                <?= htmlspecialchars($nfl) ?>
+                                            </small>
                                         </td>
+
                                         <td>
-                                            <span class="pos-badge pos-<?= strtolower($pos) ?>"><?= htmlspecialchars($pos) ?></span>
+                                            <span class="pos-badge pos-<?= htmlspecialchars(strtolower($pos)) ?>">
+                                                <?= htmlspecialchars($pos) ?>
+                                            </span>
                                         </td>
-                                        <td><?= $owner === null ? 'Available' : htmlspecialchars($owner) ?></td>
-                                        <td class="num"><?= number_format($points, 1) ?></td>
+
+                                        <td>
+                                            <?= $owner === null
+                                                ? 'Available'
+                                                : htmlspecialchars($owner) ?>
+                                        </td>
+
+                                        <td class="num">
+                                            <?= number_format($points, 1) ?>
+                                        </td>
+
                                         <td class="action">
-                                           <?php if ($owner === null && $leagueId !== 0): ?>
-                                                <button type="button" class="btn-small primary">Add player</button>
+
+                                            <?php if ($owner === null && $leagueId !== 0): ?>
+
+                                                <form method="POST"
+                                                      action="players.php?status=<?= urlencode($filter) ?>">
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="csrf"
+                                                        value="<?= htmlspecialchars($csrf) ?>">
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="player_id"
+                                                        value="<?= (int) $playerId ?>">
+
+                                                    <input
+                                                        type="hidden"
+                                                        name="league_id"
+                                                        value="<?= $leagueId ?>">
+
+                                                    <button
+                                                        type="submit"
+                                                        name="add_player"
+                                                        class="btn-small primary">
+
+                                                        Add player
+
+                                                    </button>
+
+                                                </form>
+
                                             <?php endif; ?>
+
                                         </td>
+
                                     </tr>
+
                                 <?php endforeach; ?>
+
                             </tbody>
+
                         </table>
+
                     </div>
+
                 </div>
 
             </section>
 
         </main>
+
     </div>
 
 </body>
+
 </html>
