@@ -1,7 +1,9 @@
+
 <?php
 require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
 require_once __DIR__ . '/../src/db.php';
+require_once __DIR__ . '/../src/roster.php';
 
 $league = current_league();
 $leagueId = (int) $league['id'];
@@ -13,12 +15,66 @@ $week = max(1, min(18, (int) ($_GET['week'] ?? 1)));
 $starters = [];
 $bench = [];
 $weekTotal = 0;
+$errors = [];
+$csrf = csrf_token();
+
+// Handle player drops
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['drop_player'])) {
+
+    $playerId = filter_var(
+        $_POST['player_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    $submittedLeague = filter_var(
+        $_POST['league_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    if (!csrf_valid()) {
+        $errors[] = "Invalid form submission.";
+
+    } elseif ($leagueId === 0 || $teamId === 0) {
+        $errors[] = "You must join a league first.";
+
+    } elseif ($submittedLeague !== $leagueId) {
+        $errors[] = "Your selected league has changed. Please try again.";
+
+    } elseif ($week !== 1) {
+        $errors[] = "Player drops are currently limited to Week 1.";
+
+    } elseif ($playerId === false || $playerId <= 0) {
+        $errors[] = "Invalid player.";
+
+    } else {
+        try {
+            drop_player(
+                db(),
+                $leagueId,
+                (int) $_SESSION['user_id'],
+                $playerId,
+                $week
+            );
+
+            header('Location: team.php?week=1&dropped=1');
+            exit;
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            $errors[] = "Unable to drop player.";
+
+        } catch (RuntimeException $e) {
+            $errors[] = $e->getMessage();
+        }
+    }
+}
 
 // Retrieve the selected team's weekly roster
 if ($teamId !== 0) {
     $stmt = db()->prepare("
         SELECT
             r.slot_label,
+            p.player_id,
             p.player_name,
             p.position,
             p.nfl_team,
@@ -66,7 +122,8 @@ if ($teamId !== 0) {
             $row['player_name'],
             $row['position'],
             $row['nfl_team'] ?? 'FA',
-            (float) $row['fantasy_points']
+            (float) $row['fantasy_points'],
+            $row['player_id']
         ];
 
         if (str_starts_with($row['slot_label'], 'BENCH')) {
@@ -79,16 +136,20 @@ if ($teamId !== 0) {
 }
 
 // Display a roster slot
-function slot_row(array $slot, int $week): void
-{
-    [$label, $name, $pos, $nfl, $points] = $slot;
+function slot_row(
+    array $slot,
+    int $week,
+    int $leagueId,
+    string $csrf
+): void {
+    [$label, $name, $pos, $nfl, $points, $playerId] = $slot;
     ?>
     <tr>
         <td class="slot-label">
             <?= htmlspecialchars($label) ?>
         </td>
 
-        <?php if ($name === null): ?>
+        <?php if ($playerId === null): ?>
 
             <td class="empty-slot" colspan="2">
                 Empty
@@ -128,11 +189,41 @@ function slot_row(array $slot, int $week): void
             </td>
 
             <td class="action">
-                <button type="button"
-                        class="btn-small"
-                        disabled>
-                    Change
-                </button>
+
+                <?php if ($week === 1): ?>
+
+                    <button type="button"
+                            class="btn-small"
+                            disabled>
+                        Change
+                    </button>
+
+                    <form method="POST"
+                          action="team.php?week=<?= $week ?>"
+                          onsubmit="return confirm('Are you sure you want to drop this player?');">
+
+                        <input type="hidden"
+                               name="csrf"
+                               value="<?= htmlspecialchars($csrf) ?>">
+
+                        <input type="hidden"
+                               name="player_id"
+                               value="<?= (int) $playerId ?>">
+
+                        <input type="hidden"
+                               name="league_id"
+                               value="<?= $leagueId ?>">
+
+                        <button type="submit"
+                                name="drop_player"
+                                class="btn-small">
+                            Drop
+                        </button>
+
+                    </form>
+
+                <?php endif; ?>
+
             </td>
 
         <?php endif; ?>
@@ -195,6 +286,26 @@ function slot_row(array $slot, int $week): void
 
             </section>
 
+            <?php if (isset($_GET['dropped'])): ?>
+
+                <div class="panel" role="status">
+                    <p>Player dropped successfully.</p>
+                </div>
+
+            <?php endif; ?>
+
+            <?php if (!empty($errors)): ?>
+
+                <div class="panel" role="alert">
+
+                    <?php foreach ($errors as $error): ?>
+                        <p><?= htmlspecialchars($error) ?></p>
+                    <?php endforeach; ?>
+
+                </div>
+
+            <?php endif; ?>
+
             <?php if ($teamId === 0): ?>
 
                 <div class="panel">
@@ -249,7 +360,7 @@ function slot_row(array $slot, int $week): void
                             <p class="panel-total">
                                 <?= count(array_filter(
                                     $starters,
-                                    fn($slot) => $slot[1] !== null
+                                    fn($slot) => $slot[5] !== null
                                 )) ?>/7 players
                             </p>
 
@@ -272,7 +383,7 @@ function slot_row(array $slot, int $week): void
                                 <tbody>
 
                                     <?php foreach ($starters as $slot): ?>
-                                        <?php slot_row($slot, $week); ?>
+                                        <?php slot_row($slot, $week, $leagueId, $csrf); ?>
                                     <?php endforeach; ?>
 
                                 </tbody>
@@ -292,7 +403,7 @@ function slot_row(array $slot, int $week): void
                             <p class="panel-total">
                                 <?= count(array_filter(
                                     $bench,
-                                    fn($slot) => $slot[1] !== null
+                                    fn($slot) => $slot[5] !== null
                                 )) ?>/7 players
                             </p>
 
@@ -315,7 +426,7 @@ function slot_row(array $slot, int $week): void
                                 <tbody>
 
                                     <?php foreach ($bench as $slot): ?>
-                                        <?php slot_row($slot, $week); ?>
+                                        <?php slot_row($slot, $week, $leagueId, $csrf); ?>
                                     <?php endforeach; ?>
 
                                 </tbody>

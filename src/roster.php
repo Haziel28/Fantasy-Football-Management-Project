@@ -253,3 +253,136 @@ function add_player(
         throw $e;
     }
 }
+
+// Drop a player and record the transaction
+function drop_player(
+    PDO $pdo,
+    int $leagueId,
+    int $userId,
+    int $playerId,
+    int $week
+): void {
+    if ($week < 1 || $week > 18) {
+        throw new RuntimeException("Invalid week.");
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        // Lock the league
+        $stmt = $pdo->prepare("
+            SELECT league_id
+            FROM league
+            WHERE league_id = :league_id
+            FOR UPDATE
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId
+        ]);
+
+        if ($stmt->fetchColumn() === false) {
+            throw new RuntimeException("League not found.");
+        }
+
+        // Find the user's team
+        $stmt = $pdo->prepare("
+            SELECT team_id
+            FROM team
+            WHERE league_id = :league_id
+                AND user_id = :user_id
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'user_id' => $userId
+        ]);
+
+        $teamId = $stmt->fetchColumn();
+
+        if ($teamId === false) {
+            throw new RuntimeException(
+                "You do not belong to this league."
+            );
+        }
+
+        // Remove the player from the roster
+        $stmt = $pdo->prepare("
+            UPDATE roster_slot
+            SET player_id = NULL
+            WHERE team_id = :team_id
+                AND week_number = :week_number
+                AND player_id = :player_id
+        ");
+
+        $stmt->execute([
+            'team_id' => $teamId,
+            'week_number' => $week,
+            'player_id' => $playerId
+        ]);
+
+        if ($stmt->rowCount() !== 1) {
+            throw new RuntimeException(
+                "This player is not on your roster."
+            );
+        }
+
+        // Record the drop
+        $stmt = $pdo->prepare("
+            INSERT INTO transaction (
+                transaction_type,
+                league_id,
+                team_id
+            )
+            VALUES (
+                'DROP',
+                :league_id,
+                :team_id
+            )
+            RETURNING transaction_id
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'team_id' => $teamId
+        ]);
+
+        $transactionId = $stmt->fetchColumn();
+
+        // Record the player and releasing team
+        $stmt = $pdo->prepare("
+            INSERT INTO transaction_line (
+                transaction_id,
+                line_number,
+                player_id,
+                from_team_id,
+                to_team_id,
+                league_id
+            )
+            VALUES (
+                :transaction_id,
+                1,
+                :player_id,
+                :team_id,
+                NULL,
+                :league_id
+            )
+        ");
+
+        $stmt->execute([
+            'transaction_id' => $transactionId,
+            'player_id' => $playerId,
+            'team_id' => $teamId,
+            'league_id' => $leagueId
+        ]);
+
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $e;
+    }
+}

@@ -4,6 +4,7 @@ require_once __DIR__ . '/../src/league_context.php';
 require_once __DIR__ . '/../src/db.php';
 require_once __DIR__ . '/../src/roster.php';
 
+// ensuring the user is logged in
 $userId = (int) $_SESSION['user_id'];
 $errors = [];
 
