@@ -52,7 +52,7 @@ try {
             sleeper_player_id,
             gsis_id,
             player_name,
-           player_position,,
+           player_position,
             nfl_team,
             jersey_number
         )
