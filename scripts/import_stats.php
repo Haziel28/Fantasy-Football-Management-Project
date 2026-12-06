@@ -92,11 +92,11 @@ try {
             fumbles_lost,
             receptions,
             rushing_tds,
-            rushing_yrds,
+            rushing_yards,
             receiving_tds,
             passing_yards,
             passing_tds,
-            receiving_yds,
+            receiving_yards,
             interceptions
         )
         VALUES (
@@ -107,11 +107,11 @@ try {
             :fumbles_lost,
             :receptions,
             :rushing_tds,
-            :rushing_yrds,
+            :rushing_yards,
             :receiving_tds,
             :passing_yards,
             :passing_tds,
-            :receiving_yds,
+            :receiving_yards,
             :interceptions
         )
         ON CONFLICT (player_id, season_year, week_number)
@@ -120,11 +120,11 @@ try {
             fumbles_lost = EXCLUDED.fumbles_lost,
             receptions = EXCLUDED.receptions,
             rushing_tds = EXCLUDED.rushing_tds,
-            rushing_yrds = EXCLUDED.rushing_yrds,
+            rushing_yards = EXCLUDED.rushing_yards,
             receiving_tds = EXCLUDED.receiving_tds,
             passing_yards = EXCLUDED.passing_yards,
             passing_tds = EXCLUDED.passing_tds,
-            receiving_yds = EXCLUDED.receiving_yds,
+            receiving_yards = EXCLUDED.receiving_yards,
             interceptions = EXCLUDED.interceptions
     ";
 
@@ -173,11 +173,11 @@ try {
             ':fumbles_lost' => $integer($row['fumbles_lost_total']),
             ':receptions' => $integer($row['receptions']),
             ':rushing_tds' => $integer($row['rushing_tds']),
-            ':rushing_yrds' => $integer($row['rushing_yards']),
+            ':rushing_yards' => $integer($row['rushing_yards']),
             ':receiving_tds' => $integer($row['receiving_tds']),
             ':passing_yards' => $integer($row['passing_yards']),
             ':passing_tds' => $integer($row['passing_tds']),
-            ':receiving_yds' => $integer($row['receiving_yards']),
+            ':receiving_yards' => $integer($row['receiving_yards']),
             ':interceptions' => $integer($row['passing_interceptions'])
         ]);
 
