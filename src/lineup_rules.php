@@ -3,23 +3,27 @@ declare(strict_types=1);
 
 /*
  * Lineup rules for a fantasy roster.
- * 15 slots: QB, RB1, RB2, WR1, WR2, TE, FLEX, Bench 1-7
+ * 17 slots, the same labels the database allows in roster_slot.slot_label:
+ * QB, RB1, RB2, WR1, WR2, TE, FLEX, K, DEF, BENCH1-BENCH7, IR
  */
 
 // Every slot label, in order.
 function all_slot_labels(): array
 {
-    return ['QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX',
-            'BN1', 'BN2', 'BN3', 'BN4', 'BN5', 'BN6', 'BN7'];
+    return ['QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX', 'K', 'DEF',
+            'BENCH1', 'BENCH2', 'BENCH3', 'BENCH4', 'BENCH5', 'BENCH6', 'BENCH7',
+            'IR'];
 }
 
-// Starters are everything that is not a bench slot.
+// Starters are every slot except the bench and injured reserve.
 function is_starter_slot(string $slot): bool
 {
-    return in_array($slot, all_slot_labels(), true) && !str_starts_with($slot, 'BN');
+    return in_array($slot, all_slot_labels(), true)
+        && !str_starts_with($slot, 'BENCH')
+        && $slot !== 'IR';
 }
 
-// Which positions each slot accepts. Bench accepts any position.
+// Which positions each slot accepts. Bench and IR accept any position.
 function allowed_positions(string $slot): array
 {
     return match (true) {
@@ -28,8 +32,11 @@ function allowed_positions(string $slot): array
         $slot === 'WR1', $slot === 'WR2' => ['WR'],
         $slot === 'TE'                 => ['TE'],
         $slot === 'FLEX'               => ['RB', 'WR', 'TE'],
-        str_starts_with($slot, 'BN') && in_array($slot, all_slot_labels(), true)
-                                       => ['QB', 'RB', 'WR', 'TE'],
+        $slot === 'K'                  => ['K'],
+        $slot === 'DEF'                => ['DEF'],
+        $slot === 'IR',
+        str_starts_with($slot, 'BENCH') && in_array($slot, all_slot_labels(), true)
+                                       => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'],
         default                        => [], 
     };
 }
