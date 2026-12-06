@@ -1,33 +1,58 @@
 <?php
+require_once __DIR__ . '/../src/auth.php';
 require_once __DIR__ . '/../src/league_context.php';
+require_once __DIR__ . '/../src/db.php';
+require_once __DIR__ . '/../src/schedule.php';
 
 $league = current_league();
-$week = max(1, min(18, (int) ($_GET['week'] ?? 8)));
+$leagueId = (int) $league['id'];
+$teamId = (int) $league['team_id'];
+$seasonYear = (int) $league['season'];
+$userId = (int) $_SESSION['user_id'];
 
-// Temporary matchup data until connected to PostgreSQL
-$sampleTeams = $league['id'] === 1
-    ? ['Haziels team', 'Davids team', 'Matts team',
-       'Ethans team', 'Abels team', 'Lukes team',
-       'Zays team', 'Alfredos team',
-       'bennys team', 'faysals team']
-    : ['Haziels team', 'Davids team', 'Matts team',
-       'Ethans team', 'Abels team', 'Lukes team',
-       'Zays team', 'Alfredos team'];
+$week = max(1, min(18, (int) ($_GET['week'] ?? 1)));
+$errors = [];
+$csrf = csrf_token();
 
-$matchups = [];
+// Create the league schedule (league creator only)
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_POST['create_schedule'])) {
 
-for ($i = 0; $i < count($sampleTeams); $i += 2) {
-    $matchups[] = [
-        'home' => $sampleTeams[$i],
-        'away' => $sampleTeams[$i + 1],
-        'home_score' => 112.4 + ($i * 2.1),
-        'away_score' => 108.7 + ($i * 1.4),
-    ];
+    $submittedLeague = filter_var(
+        $_POST['league_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    if (!csrf_valid()) {
+        $errors[] = "Invalid form submission.";
+    } elseif ($leagueId === 0) {
+        $errors[] = "You must join a league first.";
+    } elseif ($submittedLeague !== $leagueId) {
+        $errors[] = "Your selected league has changed. Please try again.";
+    } else {
+        try {
+            generate_schedule(db(), $leagueId, $userId);
+
+            header('Location: matchups.php?scheduled=1');
+            exit;
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            $errors[] = "Unable to create the schedule.";
+        } catch (RuntimeException $e) {
+            $errors[] = $e->getMessage();
+        }
+    }
 }
 
-function matchup_escape(string $value): string
-{
-    return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+$matchups = [];
+$hasSchedule = false;
+$isCreator = false;
+
+if ($leagueId !== 0) {
+    $matchups = league_matchups(db(), $leagueId, $week, $seasonYear);
+    $hasSchedule = league_has_schedule(db(), $leagueId);
+    $isCreator = is_league_creator(db(), $leagueId, $userId);
 }
 ?>
 
@@ -85,6 +110,86 @@ function matchup_escape(string $value): string
 
             </section>
 
+            <?php if (isset($_GET['scheduled'])): ?>
+
+                <div class="panel" role="status">
+                    <p>Schedule created.</p>
+                </div>
+
+            <?php endif; ?>
+
+            <?php if (!empty($errors)): ?>
+
+                <div class="panel" role="alert">
+
+                    <?php foreach ($errors as $error): ?>
+                        <p><?= e($error) ?></p>
+                    <?php endforeach; ?>
+
+                </div>
+
+            <?php endif; ?>
+
+            <?php if ($leagueId === 0): ?>
+
+                <div class="panel">
+
+                    <div class="panel-header">
+                        <h2>No League Selected</h2>
+                    </div>
+
+                    <p>Create or join a league to see its matchups.</p>
+
+                    <a href="leagues.php" class="btn-small primary">
+                        View Leagues
+                    </a>
+
+                </div>
+
+            <?php elseif (!$hasSchedule): ?>
+
+                <div class="panel">
+
+                    <div class="panel-header">
+                        <h2>No Schedule Yet</h2>
+                    </div>
+
+                    <?php if ($isCreator): ?>
+
+                        <p>
+                            Create the schedule once every team has joined.
+                            Each team plays every other team, and the order
+                            repeats through week <?= SCHEDULE_WEEKS ?>.
+                        </p>
+
+                        <form method="post">
+
+                            <input type="hidden"
+                                   name="csrf"
+                                   value="<?= e($csrf) ?>">
+
+                            <input type="hidden"
+                                   name="league_id"
+                                   value="<?= $leagueId ?>">
+
+                            <button type="submit"
+                                    name="create_schedule"
+                                    class="btn-small primary">
+                                Create Schedule
+                            </button>
+
+                        </form>
+
+                    <?php else: ?>
+
+                        <p>The league creator has not made the schedule yet.</p>
+
+                    <?php endif; ?>
+
+                </div>
+
+            <?php else: ?>
+
             <!-- Matchups Panel -->
             <section class="panel matchups-panel">
 
@@ -99,17 +204,21 @@ function matchup_escape(string $value): string
                 </div>
 
                 <p class="matchups-note">
-                    Preview scores — sample data until the database is connected.
+                    Scores are the fantasy points of each team's starters.
                 </p>
 
                 <!-- Matchup Cards -->
                 <div class="matchups-grid">
 
+                    <?php if (!$matchups): ?>
+                        <p>No matchups this week.</p>
+                    <?php endif; ?>
+
                     <?php foreach ($matchups as $matchup): ?>
 
                         <?php
-                        $isMine = $matchup['home'] === $league['team']
-                            || $matchup['away'] === $league['team'];
+                        $isMine = (int) $matchup['team_a_id'] === $teamId
+                            || (int) $matchup['team_b_id'] === $teamId;
                         ?>
 
                         <article class="matchup-card<?= $isMine ? ' my-matchup' : '' ?>">
@@ -129,28 +238,28 @@ function matchup_escape(string $value): string
 
                             </div>
 
-                            <!-- Home Team -->
+                            <!-- Team A -->
                             <div class="matchup-team-row">
 
                                 <span class="matchup-team-name">
-                                    <?= matchup_escape($matchup['home']) ?>
+                                    <?= e($matchup['team_a_name']) ?>
                                 </span>
 
                                 <strong>
-                                    <?= number_format($matchup['home_score'], 1) ?>
+                                    <?= number_format((float) $matchup['team_a_score'], 1) ?>
                                 </strong>
 
                             </div>
 
-                            <!-- Away Team -->
+                            <!-- Team B -->
                             <div class="matchup-team-row">
 
                                 <span class="matchup-team-name">
-                                    <?= matchup_escape($matchup['away']) ?>
+                                    <?= e($matchup['team_b_name']) ?>
                                 </span>
 
                                 <strong>
-                                    <?= number_format($matchup['away_score'], 1) ?>
+                                    <?= number_format((float) $matchup['team_b_score'], 1) ?>
                                 </strong>
 
                             </div>
@@ -162,6 +271,8 @@ function matchup_escape(string $value): string
                 </div>
 
             </section>
+
+            <?php endif; ?>
 
         </main>
 
