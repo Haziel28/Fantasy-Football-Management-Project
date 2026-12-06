@@ -1107,3 +1107,67 @@ a {
     letter-spacing: 2px;
     margin: 6px 0;
 }
+
+/* Trade page */
+
+.dashboard-page .trade-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    margin-top: 22px;
+}
+
+.dashboard-page .trade-player-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 8px;
+    border-bottom: 1px solid #e2e8f0;
+    cursor: pointer;
+}
+
+.dashboard-page .trade-player-row:hover {
+    background-color: #f8fafc;
+}
+
+.dashboard-page .trade-player-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.dashboard-page .trade-slot {
+    width: 64px;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.dashboard-page .trade-player-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.dashboard-page .trade-player-info small {
+    display: block;
+    color: #64748b;
+}
+
+.dashboard-page .trade-note {
+    margin-top: 18px;
+    color: #64748b;
+    font-size: 14px;
+}
+
+.dashboard-page .trade-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+    .dashboard-page .trade-columns {
+        grid-template-columns: 1fr;
+    }
+}

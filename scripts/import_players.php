@@ -52,7 +52,7 @@ try {
             sleeper_player_id,
             gsis_id,
             player_name,
-            position,
+           player_position,,
             nfl_team,
             jersey_number
         )
@@ -68,7 +68,7 @@ try {
         DO UPDATE SET
             gsis_id = EXCLUDED.gsis_id,
             player_name = EXCLUDED.player_name,
-            position = EXCLUDED.position,
+           player_position = EXCLUDED.player_position,
             nfl_team = EXCLUDED.nfl_team,
             jersey_number = EXCLUDED.jersey_number
     ";
@@ -115,7 +115,7 @@ try {
         $team = $player['team'] ?? null;
         $team = is_string($team) && $team !== ''
             ? $team
-            : null;
+            : 'FA';
 
         // Get the player's GSIS ID
         $gsisId = $player['gsis_id'] ?? null;

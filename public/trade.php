@@ -1,291 +1,196 @@
 <?php
-require_once __DIR__ . '/../../src/auth.php';
-require_once __DIR__ . '/../../src/league_context.php';
-require_once __DIR__ . '/../../src/db.php';
+declare(strict_types=1);
 
-// Which league to show: one of the user's leagues, or 0 for all of them
-$leagueIds = array_map('intval', array_keys($LEAGUES));
+// Matchup schedule and weekly scoring.
+// Uses the Matchup, Team, Roster_Slot and Player_Game_Stat tables.
 
-$filter = filter_var($_GET['league_id'] ?? 0, FILTER_VALIDATE_INT);
+// Fantasy weeks in the regular season schedule.
+const SCHEDULE_WEEKS = 14;
 
-if ($filter === false || ($filter !== 0 && !in_array($filter, $leagueIds, true))) {
-    $filter = 0;
+// Matchups for one league and week, each with both teams' scores.
+// A team's score is the fantasy points of its starters (every slot except BENCH and IR).
+function league_matchups(PDO $pdo, int $leagueId, int $week, int $seasonYear): array
+{
+    $stmt = $pdo->prepare("
+        WITH scores AS (
+            SELECT
+                r.team_id,
+                SUM(s.fantasy_points) AS points
+            FROM roster_slot r
+            JOIN player_game_stat s
+                ON s.player_id = r.player_id
+                AND s.season_year = :season_year
+                AND s.week_number = r.week_number
+            WHERE r.week_number = :score_week
+                AND r.player_id IS NOT NULL
+                AND r.slot_label NOT LIKE 'BENCH%'
+                AND r.slot_label <> 'IR'
+            GROUP BY r.team_id
+        )
+        SELECT
+            m.matchup_number,
+            m.team_a_id,
+            ta.team_name AS team_a_name,
+            COALESCE(sa.points, 0) AS team_a_score,
+            m.team_b_id,
+            tb.team_name AS team_b_name,
+            COALESCE(sb.points, 0) AS team_b_score
+        FROM matchup m
+        JOIN team ta ON ta.team_id = m.team_a_id AND ta.league_id = m.league_id
+        JOIN team tb ON tb.team_id = m.team_b_id AND tb.league_id = m.league_id
+        LEFT JOIN scores sa ON sa.team_id = m.team_a_id
+        LEFT JOIN scores sb ON sb.team_id = m.team_b_id
+        WHERE m.league_id = :league_id
+            AND m.week_number = :matchup_week
+        ORDER BY m.matchup_number
+    ");
+
+    $stmt->execute([
+        'season_year' => $seasonYear,
+        'score_week' => $week,
+        'league_id' => $leagueId,
+        'matchup_week' => $week
+    ]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-$shownLeagueIds = $filter === 0 ? $leagueIds : [$filter];
-
-$trades = [];
-$counts = ['TRADE' => 0, 'ADD' => 0, 'DROP' => 0];
-$playersTraded = 0;
-
-if ($shownLeagueIds) {
-    $marks = implode(',', array_fill(0, count($shownLeagueIds), '?'));
-
-    // Counts for the summary cards
-    $stmt = db()->prepare("
-        SELECT transaction_type, COUNT(*) AS total
-        FROM league_transaction
-        WHERE league_id IN ($marks)
-        GROUP BY transaction_type
+// True if the league already has a schedule.
+function league_has_schedule(PDO $pdo, int $leagueId): bool
+{
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM matchup
+        WHERE league_id = :league_id
     ");
 
-    $stmt->execute($shownLeagueIds);
+    $stmt->execute(['league_id' => $leagueId]);
 
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $counts[$row['transaction_type']] = (int) $row['total'];
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+// True if this user created the league.
+function is_league_creator(PDO $pdo, int $leagueId, int $userId): bool
+{
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM league
+        WHERE league_id = :league_id
+            AND user_id = :user_id
+    ");
+
+    $stmt->execute([
+        'league_id' => $leagueId,
+        'user_id' => $userId
+    ]);
+
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+// Round-robin pairings for one round (circle method).
+// $teamIds may contain null as a "bye" placeholder when the team count is odd.
+// Returns a list of [teamA, teamB] pairs that do not include the bye.
+function round_robin_pairs(array $teamIds, int $round): array
+{
+    $count = count($teamIds);
+    $first = $teamIds[0];
+    $rest = array_slice($teamIds, 1);
+
+    // Rotate everyone except the first team by $round places.
+    $shift = $round % ($count - 1);
+    $split = count($rest) - $shift;
+    $rest = array_merge(array_slice($rest, $split), array_slice($rest, 0, $split));
+    $order = array_merge([$first], $rest);
+
+    $pairs = [];
+
+    for ($i = 0; $i < intdiv($count, 2); $i++) {
+        $a = $order[$i];
+        $b = $order[$count - 1 - $i];
+
+        if ($a === null || $b === null) {
+            continue;
+        }
+
+        // Alternate who is listed first so teams are not always team A.
+        $pairs[] = ($round % 2 === 0) ? [$a, $b] : [$b, $a];
     }
 
-    $stmt = db()->prepare("
-        SELECT COUNT(*)
-        FROM transaction_line tl
-        JOIN league_transaction lt ON lt.transaction_id = tl.transaction_id
-        WHERE lt.transaction_type = 'TRADE'
-            AND lt.league_id IN ($marks)
-    ");
+    return $pairs;
+}
 
-    $stmt->execute($shownLeagueIds);
-    $playersTraded = (int) $stmt->fetchColumn();
+// Create a round-robin schedule for the league. Only the league's creator can do this,
+// and only while the league has no matchups yet.
+function generate_schedule(PDO $pdo, int $leagueId, int $userId, int $weeks = SCHEDULE_WEEKS): void
+{
+    try {
+        $pdo->beginTransaction();
 
-    // The 100 most recent trades
-    $stmt = db()->prepare("
-        SELECT
-            lt.transaction_id,
-            lt.date_acquired,
-            lt.team_id AS sender_id,
-            l.league_name,
-            t.team_name AS sender_name
-        FROM league_transaction lt
-        JOIN league l ON l.league_id = lt.league_id
-        JOIN team t ON t.team_id = lt.team_id AND t.league_id = lt.league_id
-        WHERE lt.transaction_type = 'TRADE'
-            AND lt.league_id IN ($marks)
-        ORDER BY lt.date_acquired DESC, lt.transaction_id DESC
-        LIMIT 100
-    ");
-
-    $stmt->execute($shownLeagueIds);
-    $trades = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-    // The players in those trades
-    if ($trades) {
-        $ids = array_map('intval', array_column($trades, 'transaction_id'));
-        $lineMarks = implode(',', array_fill(0, count($ids), '?'));
-
-        $stmt = db()->prepare("
-            SELECT
-                tl.transaction_id,
-                tl.from_team_id,
-                tl.to_team_id,
-                p.player_name,
-                ft.team_name AS from_team_name,
-                tt.team_name AS to_team_name
-            FROM transaction_line tl
-            JOIN player p ON p.player_id = tl.player_id
-            LEFT JOIN team ft ON ft.team_id = tl.from_team_id
-            LEFT JOIN team tt ON tt.team_id = tl.to_team_id
-            WHERE tl.transaction_id IN ($lineMarks)
-            ORDER BY tl.transaction_id, tl.line_number
+        // Lock the league so two requests cannot both create a schedule.
+        $stmt = $pdo->prepare("
+            SELECT user_id
+            FROM league
+            WHERE league_id = :league_id
+            FOR UPDATE
         ");
 
-        $stmt->execute($ids);
+        $stmt->execute(['league_id' => $leagueId]);
+        $creatorId = $stmt->fetchColumn();
 
-        $lines = [];
-
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $lines[(int) $row['transaction_id']][] = $row;
+        if ($creatorId === false) {
+            throw new RuntimeException("League not found.");
         }
 
-        // Work out who sent what, from the point of view of the team that made the trade
-        foreach ($trades as &$trade) {
-            $sender = (int) $trade['sender_id'];
-            $trade['sent'] = [];
-            $trade['received'] = [];
-            $trade['receiver_name'] = '';
+        if ((int) $creatorId !== $userId) {
+            throw new RuntimeException("Only the league creator can create the schedule.");
+        }
 
-            foreach ($lines[(int) $trade['transaction_id']] ?? [] as $line) {
-                if ((int) $line['from_team_id'] === $sender) {
-                    $trade['sent'][] = $line['player_name'];
-                    $trade['receiver_name'] = $line['to_team_name'] ?? '';
-                } else {
-                    $trade['received'][] = $line['player_name'];
-                }
+        if (league_has_schedule($pdo, $leagueId)) {
+            throw new RuntimeException("This league already has a schedule.");
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT team_id
+            FROM team
+            WHERE league_id = :league_id
+            ORDER BY team_id
+        ");
+
+        $stmt->execute(['league_id' => $leagueId]);
+        $teamIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        if (count($teamIds) < 2) {
+            throw new RuntimeException("A league needs at least 2 teams to make a schedule.");
+        }
+
+        // With an odd number of teams, one team sits out each week (a bye).
+        if (count($teamIds) % 2 === 1) {
+            $teamIds[] = null;
+        }
+
+        $insert = $pdo->prepare("
+            INSERT INTO matchup (league_id, week_number, team_a_id, team_b_id)
+            VALUES (:league_id, :week_number, :team_a_id, :team_b_id)
+        ");
+
+        for ($week = 1; $week <= $weeks; $week++) {
+            foreach (round_robin_pairs($teamIds, $week - 1) as [$a, $b]) {
+                $insert->execute([
+                    'league_id' => $leagueId,
+                    'week_number' => $week,
+                    'team_a_id' => $a,
+                    'team_b_id' => $b
+                ]);
             }
         }
-        unset($trade);
+
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $e;
     }
 }
-?>
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Fantasy Football Manager | Trade History</title>
-
-    <link rel="stylesheet" href="../assets/css/styles.css">
-
-    <!-- Icons -->
-    <link rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-</head>
-
-<body class="dashboard-page trade-history-page">
-
-    <?php
-    // Reuse the existing sidebar
-    $activePage = 'trades';
-    include __DIR__ . '/../../src/sidebar.php';
-    ?>
-
-    <div class="main-content">
-        <main class="dashboard">
-
-            <!-- Page Heading -->
-            <section class="welcome-section">
-                <div>
-                    <h1>Trade History</h1>
-                    <p class="trade-subtitle">
-                        View previous trades and track player transactions.
-                    </p>
-                </div>
-
-                <a href="/trade.php" class="btn-small primary">
-                    Make a Trade
-                </a>
-            </section>
-
-            <!-- Summary Cards -->
-            <section class="stats-grid">
-
-                <div class="stat-card">
-                    <div class="stat-icon blue">
-                        <i class="fa-solid fa-right-left"></i>
-                    </div>
-                    <div>
-                        <p>Total Trades</p>
-                        <h2><?= $counts['TRADE'] ?></h2>
-                    </div>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-icon green">
-                        <i class="fa-solid fa-people-arrows"></i>
-                    </div>
-                    <div>
-                        <p>Players Traded</p>
-                        <h2><?= $playersTraded ?></h2>
-                    </div>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-icon yellow">
-                        <i class="fa-solid fa-user-plus"></i>
-                    </div>
-                    <div>
-                        <p>Players Added</p>
-                        <h2><?= $counts['ADD'] ?></h2>
-                    </div>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-icon blue">
-                        <i class="fa-solid fa-user-minus"></i>
-                    </div>
-                    <div>
-                        <p>Players Dropped</p>
-                        <h2><?= $counts['DROP'] ?></h2>
-                    </div>
-                </div>
-
-            </section>
-
-            <!-- Filters -->
-            <section class="panel trade-filter-panel">
-
-                <div>
-                    <h2>Trade Transactions</h2>
-                    <p>Browse trades across your fantasy leagues.</p>
-                </div>
-
-                <form method="get" class="trade-filters">
-                    <select class="trade-select"
-                            name="league_id"
-                            aria-label="Select league"
-                            onchange="this.form.submit()">
-
-                        <option value="0">All Leagues</option>
-
-                        <?php foreach ($LEAGUES as $l): ?>
-                            <option value="<?= (int) $l['id'] ?>"
-                                <?= (int) $l['id'] === $filter ? 'selected' : '' ?>>
-                                <?= e($l['name']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-
-                    <noscript>
-                        <button type="submit" class="btn-small">Go</button>
-                    </noscript>
-                </form>
-
-            </section>
-
-            <!-- Trade History Table -->
-            <section class="panel trade-history-panel">
-
-                <div class="panel-header">
-                    <h2>Recent Trades</h2>
-                    <span class="trade-count"><?= $counts['TRADE'] ?> Total Trades</span>
-                </div>
-
-                <div class="trade-table-wrapper">
-                    <table class="trade-table">
-
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>League</th>
-                                <th>Team Sending</th>
-                                <th>Team Receiving</th>
-                                <th>Players Exchanged</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            <?php if (!$trades): ?>
-                                <tr>
-                                    <td colspan="5">No trades yet.</td>
-                                </tr>
-                            <?php endif; ?>
-
-                            <?php foreach ($trades as $trade): ?>
-                                <tr>
-                                    <td>
-                                        <?= e(date('M j, Y', strtotime($trade['date_acquired']))) ?>
-                                    </td>
-                                    <td><?= e($trade['league_name']) ?></td>
-                                    <td><strong><?= e($trade['sender_name']) ?></strong></td>
-                                    <td><strong><?= e($trade['receiver_name']) ?></strong></td>
-                                    <td>
-                                        <div class="trade-players">
-                                            <span><?= e(implode(', ', $trade['sent'])) ?></span>
-                                            <i class="fa-solid fa-right-left"></i>
-                                            <span><?= e(implode(', ', $trade['received'])) ?></span>
-                                        </div>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-
-                    </table>
-                </div>
-
-            </section>
-
-        </main>
-    </div>
-
-</body>
-</html>

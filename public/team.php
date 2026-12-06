@@ -76,7 +76,7 @@ if ($teamId !== 0) {
             r.slot_label,
             p.player_id,
             p.player_name,
-            p.position,
+            p.player_position AS position,
             p.nfl_team,
             COALESCE(s.fantasy_points, 0) AS fantasy_points
         FROM roster_slot r
