@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/lineup_rules.php';
+
 // Initialize weekly roster slots
 function initialize_roster(PDO $pdo, int $teamId): void
 {
@@ -97,7 +99,7 @@ function add_player(
 
         // Verify the player exists
         $stmt = $pdo->prepare("
-            SELECT position
+            SELECT player_position
             FROM player
             WHERE player_id = :player_id
                 AND sleeper_player_id IS NOT NULL
@@ -196,7 +198,7 @@ function add_player(
 
         // Record the addition
         $stmt = $pdo->prepare("
-            INSERT INTO transaction (
+            INSERT INTO league_transaction (
                 transaction_type,
                 league_id,
                 team_id
@@ -329,7 +331,7 @@ function drop_player(
 
         // Record the drop
         $stmt = $pdo->prepare("
-            INSERT INTO transaction (
+            INSERT INTO league_transaction (
                 transaction_type,
                 league_id,
                 team_id
@@ -375,6 +377,299 @@ function drop_player(
             'team_id' => $teamId,
             'league_id' => $leagueId
         ]);
+
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $e;
+    }
+}
+
+// Find a legal way to put incoming players into the slots that were just freed.
+// $slots is a list of slot labels, $positions maps player_id => position.
+// Returns player_id => slot_label, or null if some player would not fit.
+function assign_to_slots(array $slots, array $positions): ?array
+{
+    $playerIds = array_keys($positions);
+
+    $place = function (int $index, array $freeSlots, array $result) use (&$place, $playerIds, $positions): ?array {
+        if ($index === count($playerIds)) {
+            return $result;
+        }
+
+        $playerId = $playerIds[$index];
+
+        foreach ($freeSlots as $key => $slot) {
+            if (!can_fill_slot($slot, $positions[$playerId])) {
+                continue;
+            }
+
+            $remaining = $freeSlots;
+            unset($remaining[$key]);
+
+            $found = $place($index + 1, $remaining, $result + [$playerId => $slot]);
+
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    };
+
+    return $place(0, $slots, []);
+}
+
+// Trade players between the user's team and another team in the same league.
+// Both sides send the same number of players. The trade happens right away.
+function trade_players(
+    PDO $pdo,
+    int $leagueId,
+    int $userId,
+    int $otherTeamId,
+    array $givePlayerIds,
+    array $getPlayerIds,
+    int $week
+): void {
+    if ($week < 1 || $week > 18) {
+        throw new RuntimeException("Invalid week.");
+    }
+
+    $give = array_values(array_unique(array_map('intval', $givePlayerIds)));
+    $get = array_values(array_unique(array_map('intval', $getPlayerIds)));
+
+    if (count($give) === 0 || count($get) === 0) {
+        throw new RuntimeException("Pick at least one player from each team.");
+    }
+
+    if (count($give) !== count($get)) {
+        throw new RuntimeException("Both teams must trade the same number of players.");
+    }
+
+    if (count($give) > 5) {
+        throw new RuntimeException("A trade can include at most 5 players per team.");
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        // Lock the league
+        $stmt = $pdo->prepare("
+            SELECT league_id
+            FROM league
+            WHERE league_id = :league_id
+            FOR UPDATE
+        ");
+
+        $stmt->execute(['league_id' => $leagueId]);
+
+        if ($stmt->fetchColumn() === false) {
+            throw new RuntimeException("League not found.");
+        }
+
+        // Find the user's team
+        $stmt = $pdo->prepare("
+            SELECT team_id
+            FROM team
+            WHERE league_id = :league_id
+                AND user_id = :user_id
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'user_id' => $userId
+        ]);
+
+        $myTeamId = $stmt->fetchColumn();
+
+        if ($myTeamId === false) {
+            throw new RuntimeException("You do not belong to this league.");
+        }
+
+        $myTeamId = (int) $myTeamId;
+
+        // The other team must be a different team in the same league
+        $stmt = $pdo->prepare("
+            SELECT team_id
+            FROM team
+            WHERE team_id = :team_id
+                AND league_id = :league_id
+        ");
+
+        $stmt->execute([
+            'team_id' => $otherTeamId,
+            'league_id' => $leagueId
+        ]);
+
+        if ($stmt->fetchColumn() === false) {
+            throw new RuntimeException("That team is not in this league.");
+        }
+
+        if ($otherTeamId === $myTeamId) {
+            throw new RuntimeException("You cannot trade with your own team.");
+        }
+
+        // Look up where each traded player sits this week
+        $lookup = function (int $teamId, array $playerIds) use ($pdo, $week): array {
+            $marks = implode(',', array_fill(0, count($playerIds), '?'));
+
+            $stmt = $pdo->prepare("
+                SELECT r.player_id, r.slot_label, p.player_position
+                FROM roster_slot r
+                JOIN player p ON p.player_id = r.player_id
+                WHERE r.team_id = ?
+                    AND r.week_number = ?
+                    AND r.player_id IN ($marks)
+            ");
+
+            $stmt->execute(array_merge([$teamId, $week], $playerIds));
+
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        };
+
+        $mine = $lookup($myTeamId, $give);
+        $theirs = $lookup($otherTeamId, $get);
+
+        if (count($mine) !== count($give)) {
+            throw new RuntimeException("One of the players you are sending is not on your roster.");
+        }
+
+        if (count($theirs) !== count($get)) {
+            throw new RuntimeException("One of the players you want is not on that team's roster.");
+        }
+
+        // Each incoming player takes a slot freed by an outgoing player
+        $mySlots = array_column($mine, 'slot_label');
+        $theirSlots = array_column($theirs, 'slot_label');
+
+        $incomingToMe = array_column($theirs, 'player_position', 'player_id');
+        $incomingToThem = array_column($mine, 'player_position', 'player_id');
+
+        $myAssign = assign_to_slots($mySlots, $incomingToMe);
+        $theirAssign = assign_to_slots($theirSlots, $incomingToThem);
+
+        if ($myAssign === null || $theirAssign === null) {
+            throw new RuntimeException(
+                "Those players do not fit the open lineup slots. Try trading players at the same position, or bench players."
+            );
+        }
+
+        // Empty the old slots first so the unique player-per-week rule is never broken
+        $clear = $pdo->prepare("
+            UPDATE roster_slot
+            SET player_id = NULL
+            WHERE team_id = :team_id
+                AND week_number = :week_number
+                AND slot_label = :slot_label
+                AND player_id = :player_id
+        ");
+
+        foreach ($mine as $row) {
+            $clear->execute([
+                'team_id' => $myTeamId,
+                'week_number' => $week,
+                'slot_label' => $row['slot_label'],
+                'player_id' => $row['player_id']
+            ]);
+        }
+
+        foreach ($theirs as $row) {
+            $clear->execute([
+                'team_id' => $otherTeamId,
+                'week_number' => $week,
+                'slot_label' => $row['slot_label'],
+                'player_id' => $row['player_id']
+            ]);
+        }
+
+        // Put the incoming players in
+        $fill = $pdo->prepare("
+            UPDATE roster_slot
+            SET player_id = :player_id
+            WHERE team_id = :team_id
+                AND week_number = :week_number
+                AND slot_label = :slot_label
+                AND player_id IS NULL
+        ");
+
+        foreach ([[$myTeamId, $myAssign], [$otherTeamId, $theirAssign]] as [$teamId, $assign]) {
+            foreach ($assign as $playerId => $slot) {
+                $fill->execute([
+                    'player_id' => $playerId,
+                    'team_id' => $teamId,
+                    'week_number' => $week,
+                    'slot_label' => $slot
+                ]);
+
+                if ($fill->rowCount() !== 1) {
+                    throw new RuntimeException("Unable to complete the trade.");
+                }
+            }
+        }
+
+        // Record the trade, made by the user's team
+        $stmt = $pdo->prepare("
+            INSERT INTO league_transaction (
+                transaction_type,
+                league_id,
+                team_id
+            )
+            VALUES (
+                'TRADE',
+                :league_id,
+                :team_id
+            )
+            RETURNING transaction_id
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'team_id' => $myTeamId
+        ]);
+
+        $transactionId = $stmt->fetchColumn();
+
+        // One line per player moved
+        $line = $pdo->prepare("
+            INSERT INTO transaction_line (
+                transaction_id,
+                player_id,
+                from_team_id,
+                to_team_id,
+                league_id
+            )
+            VALUES (
+                :transaction_id,
+                :player_id,
+                :from_team_id,
+                :to_team_id,
+                :league_id
+            )
+        ");
+
+        foreach ($give as $playerId) {
+            $line->execute([
+                'transaction_id' => $transactionId,
+                'player_id' => $playerId,
+                'from_team_id' => $myTeamId,
+                'to_team_id' => $otherTeamId,
+                'league_id' => $leagueId
+            ]);
+        }
+
+        foreach ($get as $playerId) {
+            $line->execute([
+                'transaction_id' => $transactionId,
+                'player_id' => $playerId,
+                'from_team_id' => $otherTeamId,
+                'to_team_id' => $myTeamId,
+                'league_id' => $leagueId
+            ]);
+        }
 
         $pdo->commit();
 
