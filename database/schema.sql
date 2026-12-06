@@ -84,7 +84,7 @@ CREATE TABLE Matchup (
 
 CREATE TABLE League_Transaction (
     transaction_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    transaction_date  TIMESTAMP NOT NULL,
+    date_acquired     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- when the move happened
     transaction_type  VARCHAR(5) NOT NULL,
     league_id         INT NOT NULL,
     team_id           INT NOT NULL,            -- team that made the move
@@ -179,6 +179,7 @@ CREATE TABLE Player_Game_Stat (
     season_year      INT NOT NULL,
     week_number      INT NOT NULL,
     player_id        INT NOT NULL,
+    fantasy_points   NUMERIC(6,2) NOT NULL DEFAULT 0,   -- PPR points for the week
     fumbles_lost     INT NOT NULL,
     receptions       INT NOT NULL,
     rushing_tds      INT NOT NULL,
@@ -203,4 +204,3 @@ CREATE TABLE Player_Game_Stat (
 );
 
 COMMIT;
-
