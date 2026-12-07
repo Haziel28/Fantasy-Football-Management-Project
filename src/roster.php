@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/lineup_rules.php';
+require_once __DIR__ . '/lineup_rules.php';
 
 // Initialize weekly roster slots
 function initialize_roster(PDO $pdo, int $teamId): void
@@ -670,6 +671,171 @@ function trade_players(
                 'league_id' => $leagueId
             ]);
         }
+
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $e;
+    }
+}
+
+ // Move or swap players between roster slots
+function swap_players(
+    PDO $pdo,
+    int $leagueId,
+    int $userId,
+    int $week,
+    string $fromSlot,
+    string $toSlot
+): void {
+    if ($week < 1 || $week > 18) {
+        throw new RuntimeException("Invalid week.");
+    }
+
+    if (
+        !in_array($fromSlot, all_slot_labels(), true)
+        || !in_array($toSlot, all_slot_labels(), true)
+        || $fromSlot === $toSlot
+    ) {
+        throw new RuntimeException("Invalid roster slots.");
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        // Lock the league
+        $stmt = $pdo->prepare("
+            SELECT league_id
+            FROM league
+            WHERE league_id = :league_id
+            FOR UPDATE
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId
+        ]);
+
+        if ($stmt->fetchColumn() === false) {
+            throw new RuntimeException("League not found.");
+        }
+
+        // Find the user's team
+        $stmt = $pdo->prepare("
+            SELECT team_id
+            FROM team
+            WHERE league_id = :league_id
+                AND user_id = :user_id
+        ");
+
+        $stmt->execute([
+            'league_id' => $leagueId,
+            'user_id' => $userId
+        ]);
+
+        $teamId = $stmt->fetchColumn();
+
+        if ($teamId === false) {
+            throw new RuntimeException(
+                "You do not belong to this league."
+            );
+        }
+
+        // Retrieve both roster slots
+        $stmt = $pdo->prepare("
+            SELECT
+                r.slot_label,
+                r.player_id,
+                p.position
+            FROM roster_slot r
+            LEFT JOIN player p
+                ON r.player_id = p.player_id
+            WHERE r.team_id = :team_id
+                AND r.week_number = :week_number
+                AND r.slot_label IN (:from_slot, :to_slot)
+            FOR UPDATE OF r
+        ");
+
+        $stmt->execute([
+            'team_id' => $teamId,
+            'week_number' => $week,
+            'from_slot' => $fromSlot,
+            'to_slot' => $toSlot
+        ]);
+
+        $slots = [];
+
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $slots[$row['slot_label']] = $row;
+        }
+
+        if (!isset($slots[$fromSlot], $slots[$toSlot])) {
+            throw new RuntimeException("Roster slots not found.");
+        }
+
+        $fromPlayer = $slots[$fromSlot]['player_id'];
+        $toPlayer = $slots[$toSlot]['player_id'];
+
+        $fromPosition = $slots[$fromSlot]['position'];
+        $toPosition = $slots[$toSlot]['position'];
+
+        if ($fromPlayer === null) {
+            throw new RuntimeException("Source slot is empty.");
+        }
+
+        // Validate both player positions
+        if (!can_swap(
+            $fromSlot,
+            $fromPosition,
+            $toSlot,
+            $toPosition
+        )) {
+            throw new RuntimeException(
+                "These players cannot swap positions."
+            );
+        }
+
+        // Clear both slots before swapping
+        $stmt = $pdo->prepare("
+            UPDATE roster_slot
+            SET player_id = NULL
+            WHERE team_id = :team_id
+                AND week_number = :week_number
+                AND slot_label IN (:from_slot, :to_slot)
+        ");
+
+        $stmt->execute([
+            'team_id' => $teamId,
+            'week_number' => $week,
+            'from_slot' => $fromSlot,
+            'to_slot' => $toSlot
+        ]);
+
+        // Assign players to their new slots
+        $stmt = $pdo->prepare("
+            UPDATE roster_slot
+            SET player_id = :player_id
+            WHERE team_id = :team_id
+                AND week_number = :week_number
+                AND slot_label = :slot_label
+        ");
+
+        $stmt->execute([
+            'player_id' => $fromPlayer,
+            'team_id' => $teamId,
+            'week_number' => $week,
+            'slot_label' => $toSlot
+        ]);
+
+        $stmt->execute([
+            'player_id' => $toPlayer,
+            'team_id' => $teamId,
+            'week_number' => $week,
+            'slot_label' => $fromSlot
+        ]);
 
         $pdo->commit();
 
