@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 require_once __DIR__ . '/../src/db.php';
@@ -7,20 +6,17 @@ require_once __DIR__ . '/../src/db.php';
 try {
     $pdo = db();
 
-
-
     $check = $pdo->query("
-    SELECT
-        current_database() AS database_name,
-        current_schema() AS schema_name,
-        inet_server_addr() AS server_address,
-        inet_server_port() AS server_port
-");
+        SELECT
+            current_database() AS database_name,
+            current_schema() AS schema_name,
+            inet_server_addr() AS server_address,
+            inet_server_port() AS server_port
+    ");
 
     print_r($check->fetch(PDO::FETCH_ASSOC));
 
-
-    // CSV stored in the project's database folder
+    // Locate the statistics CSV
     $csvPath = __DIR__ . '/../database/stats_player_week_2026.csv';
 
     if (!is_file($csvPath)) {
@@ -41,8 +37,11 @@ try {
         throw new RuntimeException('CSV file is empty.');
     }
 
-    // Remove possible UTF-8 BOM
-    $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+    $headers[0] = preg_replace(
+        '/^\xEF\xBB\xBF/',
+        '',
+        $headers[0]
+    );
 
     $required = [
         'player_id',
@@ -69,7 +68,7 @@ try {
         }
     }
 
-    // Match GSIS IDs to our database player IDs
+    // Match GSIS IDs to database player IDs
     $playerStmt = $pdo->query("
         SELECT player_id, gsis_id
         FROM player
@@ -82,7 +81,7 @@ try {
         $playerMap[$player['gsis_id']] = (int)$player['player_id'];
     }
 
-    // Insert or update weekly player statistics
+    // Insert or update weekly statistics
     $sql = "
         INSERT INTO player_game_stat (
             player_id,
@@ -92,11 +91,11 @@ try {
             fumbles_lost,
             receptions,
             rushing_tds,
-            rushing_yards,
+            rushing_yrds,
             receiving_tds,
             passing_yards,
             passing_tds,
-            receiving_yards,
+            receiving_yds,
             interceptions
         )
         VALUES (
@@ -120,11 +119,11 @@ try {
             fumbles_lost = EXCLUDED.fumbles_lost,
             receptions = EXCLUDED.receptions,
             rushing_tds = EXCLUDED.rushing_tds,
-            rushing_yards = EXCLUDED.rushing_yards,
+            rushing_yrds = EXCLUDED.rushing_yrds,
             receiving_tds = EXCLUDED.receiving_tds,
             passing_yards = EXCLUDED.passing_yards,
             passing_tds = EXCLUDED.passing_tds,
-            receiving_yards = EXCLUDED.receiving_yards,
+            receiving_yds = EXCLUDED.receiving_yds,
             interceptions = EXCLUDED.interceptions
     ";
 
@@ -144,7 +143,6 @@ try {
 
         $row = array_combine($headers, $values);
 
-        // Import regular-season games only
         if ($row['season_type'] !== 'REG') {
             $skipped++;
             continue;
@@ -190,6 +188,7 @@ try {
     echo "Successfully imported $imported weekly stat records!" . PHP_EOL;
     echo "Unmatched player records: $unmatched" . PHP_EOL;
     echo "Skipped records: $skipped" . PHP_EOL;
+
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();

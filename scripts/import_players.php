@@ -4,13 +4,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/../src/db.php';
 
 try {
-    // Connect to our existing PostgreSQL database
     $pdo = db();
 
-    // Sleeper API: active NFL players
+    // Request NFL player data
     $url = 'https://api.sleeper.app/v1/players/nfl?active=true';
 
-    // Request the player data
     $ch = curl_init($url);
 
     if ($ch === false) {
@@ -34,7 +32,6 @@ try {
         );
     }
 
-    // Convert JSON into a PHP array
     $players = json_decode(
         $response,
         true,
@@ -46,13 +43,13 @@ try {
         throw new RuntimeException('Invalid player data.');
     }
 
-    // Insert new players or update existing imports
+    // Insert or update imported players
     $sql = "
         INSERT INTO player (
             sleeper_player_id,
             gsis_id,
             player_name,
-           player_position,
+            position,
             nfl_team,
             jersey_number
         )
@@ -68,7 +65,7 @@ try {
         DO UPDATE SET
             gsis_id = EXCLUDED.gsis_id,
             player_name = EXCLUDED.player_name,
-           player_position = EXCLUDED.player_position,
+            position = EXCLUDED.position,
             nfl_team = EXCLUDED.nfl_team,
             jersey_number = EXCLUDED.jersey_number
     ";
@@ -88,7 +85,6 @@ try {
 
         $position = $player['position'] ?? null;
 
-        // Only import supported fantasy positions
         if (!in_array($position, $allowedPositions, true)) {
             continue;
         }
@@ -100,24 +96,24 @@ try {
             continue;
         }
 
-        // Get the player's jersey number
         $number = $player['number'] ?? null;
 
-        if (!is_numeric($number) ||
-            (int)$number < 0 ||
-            (int)$number > 99) {
+        if (
+            !is_numeric($number)
+            || (int)$number < 0
+            || (int)$number > 99
+        ) {
             $number = null;
         } else {
             $number = (int)$number;
         }
 
-        // Get the player's NFL team
         $team = $player['team'] ?? null;
+
         $team = is_string($team) && $team !== ''
             ? $team
             : 'FA';
 
-        // Get the player's GSIS ID
         $gsisId = $player['gsis_id'] ?? null;
 
         if (!is_string($gsisId) || trim($gsisId) === '') {
@@ -126,7 +122,6 @@ try {
             $gsisId = trim($gsisId);
         }
 
-        // Save player information into PostgreSQL
         $stmt->execute([
             ':sleeper_id' => (string)$sleeperId,
             ':gsis_id' => $gsisId,

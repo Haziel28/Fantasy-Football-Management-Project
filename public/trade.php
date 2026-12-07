@@ -8,45 +8,44 @@ $league = current_league();
 $leagueId = (int) $league['id'];
 $myTeamId = (int) $league['team_id'];
 
-// Roster moves are limited to Week 1, the same as adding and dropping players
 $week = 1;
 $errors = [];
 $csrf = csrf_token();
 
-// Players on a team's roster for the week (empty slots left out)
-function trade_roster(PDO $pdo, int $teamId, int $week): array
-{
+// Retrieve a team's roster
+function trade_roster(
+    PDO $pdo,
+    int $teamId,
+    int $week
+): array {
     $stmt = $pdo->prepare("
         SELECT
             r.slot_label,
             p.player_id,
             p.player_name,
-            p.player_position AS position,
+            p.position,
             p.nfl_team
         FROM roster_slot r
         JOIN player p ON p.player_id = r.player_id
         WHERE r.team_id = :team_id
             AND r.week_number = :week_number
-        ORDER BY
-            CASE r.slot_label
-                WHEN 'QB' THEN 1
-                WHEN 'RB1' THEN 2
-                WHEN 'RB2' THEN 3
-                WHEN 'WR1' THEN 4
-                WHEN 'WR2' THEN 5
-                WHEN 'TE' THEN 6
-                WHEN 'FLEX' THEN 7
-                WHEN 'K' THEN 8
-                WHEN 'DEF' THEN 9
-                WHEN 'BENCH1' THEN 10
-                WHEN 'BENCH2' THEN 11
-                WHEN 'BENCH3' THEN 12
-                WHEN 'BENCH4' THEN 13
-                WHEN 'BENCH5' THEN 14
-                WHEN 'BENCH6' THEN 15
-                WHEN 'BENCH7' THEN 16
-                ELSE 17
-            END
+        ORDER BY CASE r.slot_label
+            WHEN 'QB' THEN 1
+            WHEN 'RB1' THEN 2
+            WHEN 'RB2' THEN 3
+            WHEN 'WR1' THEN 4
+            WHEN 'WR2' THEN 5
+            WHEN 'TE' THEN 6
+            WHEN 'FLEX' THEN 7
+            WHEN 'BENCH1' THEN 8
+            WHEN 'BENCH2' THEN 9
+            WHEN 'BENCH3' THEN 10
+            WHEN 'BENCH4' THEN 11
+            WHEN 'BENCH5' THEN 12
+            WHEN 'BENCH6' THEN 13
+            WHEN 'BENCH7' THEN 14
+            ELSE 15
+        END
     ");
 
     $stmt->execute([
@@ -57,7 +56,7 @@ function trade_roster(PDO $pdo, int $teamId, int $week): array
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// Other teams in this league that the user can trade with
+// Retrieve potential trade partners
 $otherTeams = [];
 
 if ($leagueId !== 0 && $myTeamId !== 0) {
@@ -77,46 +76,59 @@ if ($leagueId !== 0 && $myTeamId !== 0) {
     $otherTeams = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// Which team the user is trading with (from the form or the page address)
 $otherTeamId = filter_var(
     $_POST['other_team_id'] ?? $_GET['team'] ?? '',
     FILTER_VALIDATE_INT
 );
 
-$validTeamIds = array_map('intval', array_column($otherTeams, 'team_id'));
+$validTeamIds = array_map(
+    'intval',
+    array_column($otherTeams, 'team_id')
+);
 
-if ($otherTeamId === false || !in_array($otherTeamId, $validTeamIds, true)) {
+if (
+    $otherTeamId === false
+    || !in_array($otherTeamId, $validTeamIds, true)
+) {
     $otherTeamId = $validTeamIds[0] ?? 0;
 }
 
-// Handle a trade
-if ($_SERVER['REQUEST_METHOD'] === 'POST'
-    && isset($_POST['make_trade'])) {
-
+// Handle trades
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_POST['make_trade'])
+) {
     $submittedLeague = filter_var(
         $_POST['league_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    $postedTeamId = filter_var(
+        $_POST['other_team_id'] ?? '',
         FILTER_VALIDATE_INT
     );
 
     $give = $_POST['give'] ?? [];
     $get = $_POST['get'] ?? [];
 
-    // The team in the form must be exactly the one the user chose
-    $postedTeamId = filter_var(
-        $_POST['other_team_id'] ?? '',
-        FILTER_VALIDATE_INT
-    );
-
     if (!csrf_valid()) {
         $errors[] = "Invalid form submission.";
+
     } elseif ($leagueId === 0 || $myTeamId === 0) {
         $errors[] = "You must join a league first.";
+
     } elseif ($submittedLeague !== $leagueId) {
-        $errors[] = "Your selected league has changed. Please try again.";
-    } elseif ($postedTeamId === false || !in_array($postedTeamId, $validTeamIds, true)) {
-        $errors[] = "Choose a trade partner from this league.";
+        $errors[] = "Your selected league has changed.";
+
+    } elseif (
+        $postedTeamId === false
+        || !in_array($postedTeamId, $validTeamIds, true)
+    ) {
+        $errors[] = "Choose a valid trade partner.";
+
     } elseif (!is_array($give) || !is_array($get)) {
         $errors[] = "Invalid trade.";
+
     } else {
         $give = array_filter(array_map(
             fn($v) => filter_var($v, FILTER_VALIDATE_INT),
@@ -139,12 +151,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                 $week
             );
 
-            header('Location: trade.php?traded=1&team=' . $postedTeamId);
+            header(
+                'Location: trade.php?traded=1&team='
+                . $postedTeamId
+            );
+
             exit;
 
         } catch (PDOException $e) {
             error_log($e->getMessage());
             $errors[] = "Unable to complete the trade.";
+
         } catch (RuntimeException $e) {
             $errors[] = $e->getMessage();
         }
@@ -166,34 +183,53 @@ if ($otherTeamId !== 0) {
     }
 }
 
-// One roster table with a checkbox beside every player
-function trade_player_list(array $roster, string $field): void
-{
+// Display selectable players
+function trade_player_list(
+    array $roster,
+    string $field
+): void {
     if (!$roster) {
         echo '<p class="empty-slot">No players on this roster.</p>';
         return;
     }
     ?>
+
     <div class="trade-player-list">
+
         <?php foreach ($roster as $row): ?>
+
             <label class="trade-player-row">
+
                 <input type="checkbox"
                        name="<?= e($field) ?>[]"
                        value="<?= (int) $row['player_id'] ?>">
 
-                <span class="trade-slot"><?= e($row['slot_label']) ?></span>
+                <span class="trade-slot">
+                    <?= e($row['slot_label']) ?>
+                </span>
 
                 <span class="trade-player-info">
-                    <span class="player-name"><?= e($row['player_name']) ?></span>
-                    <small><?= e($row['nfl_team']) ?></small>
+
+                    <span class="player-name">
+                        <?= e($row['player_name']) ?>
+                    </span>
+
+                    <small>
+                        <?= e($row['nfl_team'] ?? 'FA') ?>
+                    </small>
+
                 </span>
 
                 <span class="pos-badge pos-<?= e(strtolower($row['position'])) ?>">
                     <?= e($row['position']) ?>
                 </span>
+
             </label>
+
         <?php endforeach; ?>
+
     </div>
+
     <?php
 }
 ?>
@@ -248,7 +284,7 @@ function trade_player_list(array $roster, string $field): void
 
             <?php endif; ?>
 
-            <?php if (!empty($errors)): ?>
+            <?php if ($errors): ?>
 
                 <div class="panel" role="alert">
 
@@ -285,7 +321,7 @@ function trade_player_list(array $roster, string $field): void
                     </div>
 
                     <p>
-                        There are no other teams in this league yet.
+                        There are no other teams in this league.
                         Share the invite code so other managers can join.
                     </p>
 
@@ -296,13 +332,15 @@ function trade_player_list(array $roster, string $field): void
                 <section class="panel">
 
                     <div class="panel-header">
+
                         <h2>Trade Partner</h2>
+
                         <p class="panel-total">
                             Week <?= $week ?> rosters
                         </p>
+
                     </div>
 
-                    <!-- Choose the other team -->
                     <form method="get">
 
                         <select class="team-select"
@@ -311,24 +349,30 @@ function trade_player_list(array $roster, string $field): void
                                 onchange="this.form.submit()">
 
                             <?php foreach ($otherTeams as $t): ?>
+
                                 <option value="<?= (int) $t['team_id'] ?>"
                                     <?= (int) $t['team_id'] === $otherTeamId ? 'selected' : '' ?>>
+
                                     <?= e($t['team_name']) ?>
+
                                 </option>
+
                             <?php endforeach; ?>
 
                         </select>
 
                         <noscript>
-                            <button type="submit" class="btn-small">Go</button>
+                            <button type="submit" class="btn-small">
+                                Go
+                            </button>
                         </noscript>
 
                     </form>
 
                 </section>
 
-                <!-- Pick the players -->
-                <form method="post">
+                <form method="post"
+                      onsubmit="return confirm('Complete this trade?');">
 
                     <input type="hidden"
                            name="csrf"
@@ -347,9 +391,10 @@ function trade_player_list(array $roster, string $field): void
                         <div class="panel">
 
                             <div class="panel-header">
-                                <h2>You Send</h2>
-                                <p class="panel-total"><?= e($league['team']) ?></p>
+                                <h2>Players You Give</h2>
                             </div>
+
+                            <p><?= e($league['team']) ?></p>
 
                             <?php trade_player_list($myRoster, 'give'); ?>
 
@@ -358,9 +403,10 @@ function trade_player_list(array $roster, string $field): void
                         <div class="panel">
 
                             <div class="panel-header">
-                                <h2>You Get</h2>
-                                <p class="panel-total"><?= e($otherTeamName) ?></p>
+                                <h2>Players You Receive</h2>
                             </div>
+
+                            <p><?= e($otherTeamName) ?></p>
 
                             <?php trade_player_list($theirRoster, 'get'); ?>
 
@@ -368,18 +414,27 @@ function trade_player_list(array $roster, string $field): void
 
                     </div>
 
-                    <p class="trade-note">
-                        Both teams must trade the same number of players.
-                        The trade happens right away and cannot be undone.
-                    </p>
+                    <section class="panel">
 
-                    <div class="trade-actions">
+                        <p>
+                            Select the same number of players from
+                            each team, up to five players per team.
+                        </p>
+
+                        <p>
+                            Trades take effect immediately.
+                        </p>
+
                         <button type="submit"
                                 name="make_trade"
-                                class="btn-small primary">
+                                class="btn-small primary"
+                                <?= !$myRoster || !$theirRoster ? 'disabled' : '' ?>>
+
                             Complete Trade
+
                         </button>
-                    </div>
+
+                    </section>
 
                 </form>
 
@@ -390,4 +445,5 @@ function trade_player_list(array $roster, string $field): void
     </div>
 
 </body>
+
 </html>

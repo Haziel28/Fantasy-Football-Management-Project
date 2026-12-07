@@ -72,7 +72,7 @@ $stmt = db()->prepare("
     SELECT
         p.player_id,
         p.player_name,
-        p.player_position AS position,
+        p.position,
         p.nfl_team,
         COALESCE(s.season_points, 0) AS season_points,
         o.team_name AS owner
