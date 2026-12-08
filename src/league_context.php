@@ -73,7 +73,8 @@ function current_league(): array
 {
     global $LEAGUES;
 
-    $id = $_SESSION['league_id'] ?? null;
+//    $id = $_SESSION['league_id'] ?? null;
+      $id = $_SESSION['league_id'] ?? 0;
 
     return $LEAGUES[$id] ?? [
         'id' => 0,
