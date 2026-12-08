@@ -5,6 +5,7 @@ require_once __DIR__ . '/../src/db.php';
 require_once __DIR__ . '/../src/roster.php';
 
 // ensuring the user is logged in
+require_login();
 $userId = (int) $_SESSION['user_id'];
 $errors = [];
 
@@ -186,9 +187,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 }
 
 
+// Delete a league owned by the current user
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_league'])) {
+    $leagueId = filter_var($_POST['league_id'] ?? '', FILTER_VALIDATE_INT);
+    $token = $_POST['csrf_token'] ?? '';
+    if (!is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
+        $errors[] = 'Invalid form submission.';
+    } elseif (!$leagueId || $leagueId < 1) {
+        $errors[] = 'Invalid league.';
+    } else {
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare('SELECT league_id FROM league WHERE league_id = :id AND user_id = :owner FOR UPDATE');
+            $stmt->execute(['id' => $leagueId, 'owner' => $userId]);
+            if ($stmt->fetchColumn() === false) {
+                throw new RuntimeException('Only the league creator can delete this league.');
+            }
+            $stmt = $pdo->prepare('DELETE FROM transaction_line WHERE league_id = :id');
+            $stmt->execute(['id' => $leagueId]);
+            $stmt = $pdo->prepare('DELETE FROM transaction WHERE league_id = :id');
+            $stmt->execute(['id' => $leagueId]);
+            $stmt = $pdo->prepare('DELETE FROM league WHERE league_id = :id AND user_id = :owner');
+            $stmt->execute(['id' => $leagueId, 'owner' => $userId]);
+            $pdo->commit();
+            if ((int) ($_SESSION['league_id'] ?? 0) === $leagueId) {
+                unset($_SESSION['league_id']);
+            }
+            header('Location: leagues.php?deleted=1');
+            exit;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log($e->getMessage());
+            $errors[] = $e instanceof PDOException ? 'Unable to delete league.' : 'Unable to delete league or you are not its creator.';
+        }
+    }
+}
+
 // Existing league selection
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && !isset($_POST['create_league'])
+    && !isset($_POST['join_league'])
+    && !isset($_POST['delete_league'])
     && isset($LEAGUES[(int) ($_POST['league_id'] ?? 0)])) {
 
     $_SESSION['league_id'] = (int) $_POST['league_id'];
@@ -198,6 +240,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 }
 
 $current = current_league();
+$canDelete = false;
+if ((int) $current['id'] > 0) {
+    $stmt = db()->prepare('SELECT 1 FROM league WHERE league_id = :id AND user_id = :owner');
+    $stmt->execute(['id' => $current['id'], 'owner' => $userId]);
+    $canDelete = $stmt->fetchColumn() !== false;
+}
 ?>
 
 <!DOCTYPE html>
@@ -240,6 +288,10 @@ $current = current_league();
         <h2>Create a League</h2>
     </div>
 
+    <?php if (isset($_GET['deleted'])): ?>
+        <p role="status" style="color: green;">League deleted successfully!</p>
+    <?php endif; ?>
+
     <?php if (isset($_GET['created'])): ?>
         <p style="color: green;">
             League created successfully!
@@ -252,7 +304,7 @@ $current = current_league();
         </p>
     <?php endforeach; ?>
 
-    <form method="POST">
+    <form method="POST" class="create-league-form">
 
         <input type="hidden" name="csrf_token"
             value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
@@ -363,6 +415,15 @@ $current = current_league();
                     <div class="league-actions">
                         <a href="team.php" class="btn-small primary">My Team</a>
                         <a href="players.php" class="btn-small">Players</a>
+                        <?php if ($canDelete): ?>
+                            <form method="post" onsubmit="return confirm('Permanently delete the selected league, all its teams, rosters, matchups and transaction history? This cannot be undone.');">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                                <input type="hidden" name="league_id" value="<?= (int) $current['id'] ?>">
+                                <button type="submit" name="delete_league" class="btn-small" style="color: #b91c1c; border-color: #fecaca;">
+                                    <i class="fa-solid fa-trash"></i> Delete League
+                                </button>
+                            </form>
+                        <?php endif; ?>
                     </div>
                 </div>
 
