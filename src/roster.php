@@ -18,7 +18,7 @@ function initialize_roster(PDO $pdo, int $teamId): void
                 ('WR1'), ('WR2'), ('TE'), ('FLEX'),
                 ('BENCH1'), ('BENCH2'), ('BENCH3'),
                 ('BENCH4'), ('BENCH5'), ('BENCH6'),
-                ('BENCH7')
+                ('BENCH7'), ('K'), ('DEF'), ('IR')
         ) AS s(slot_label)
         ON CONFLICT (team_id, week_number, slot_label)
         DO NOTHING
@@ -50,6 +50,12 @@ function last_completed_week(PDO $pdo, int $leagueId): int
     ]);
 
     return (int) $stmt->fetchColumn();
+}
+
+// The week roster moves start from: the first week not yet finalized
+function current_week(PDO $pdo, int $leagueId): int
+{
+    return min(18, last_completed_week($pdo, $leagueId) + 1);
 }
 
 // Check whether a week can be edited
@@ -260,6 +266,7 @@ function empty_roster_slots(
         WHERE team_id = :team_id
             AND week_number = :week_number
             AND player_id IS NULL
+            AND slot_label <> 'IR'
         ORDER BY
             CASE
                 WHEN slot_label LIKE 'BENCH%' THEN 3
