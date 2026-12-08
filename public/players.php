@@ -7,7 +7,7 @@ require_once __DIR__ . '/../src/roster.php';
 $league = current_league();
 $leagueId = (int) $league['id'];
 $seasonYear = $league['season'];
-$week = 1;
+$week = current_week(db(), $leagueId);
 $errors = [];
 
 // Player status filters
