@@ -1181,3 +1181,265 @@ a {
         grid-template-columns: 1fr;
     }
 }
+/* Dashboard overview */
+
+.home-page .dashboard-subtitle {
+    color: #64748b;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.home-page .dashboard-panel-note {
+    margin-bottom: 16px;
+}
+
+.home-page .stat-card {
+    border: 1px solid #e2e8f0;
+    min-width: 0;
+}
+
+.home-page .stat-card h2 {
+    font-size: clamp(22px, 2vw, 30px);
+    overflow-wrap: anywhere;
+}
+
+.home-page .panel {
+    border: 1px solid #e2e8f0;
+}
+
+.home-page .panel-header {
+    flex-wrap: wrap;
+}
+
+/* Quick actions */
+
+.home-page .dashboard-quick-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.home-page .dashboard-quick-actions a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 500;
+    transition: 0.2s;
+}
+
+.home-page .dashboard-quick-actions a:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #2563eb;
+    transform: translateY(-2px);
+}
+
+.home-page .dashboard-quick-actions a i:first-child {
+    color: #2563eb;
+    font-size: 18px;
+}
+
+.home-page .dashboard-quick-actions a i:last-child {
+    margin-left: auto;
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+/* Team selection */
+
+.home-page .dashboard-team-link {
+    display: block;
+    color: inherit;
+    margin-bottom: 10px;
+}
+
+.home-page .dashboard-team-link .team-row {
+    border-radius: 10px;
+    transition: 0.2s;
+    gap: 10px;
+}
+
+.home-page .dashboard-team-link:hover .team-row {
+    border-color: #93c5fd;
+    background: #f8fbff;
+}
+
+.home-page .team-info {
+    min-width: 0;
+}
+
+.home-page .team-info h3,
+.home-page .team-info p,
+.home-page .matchup-team h3 {
+    overflow-wrap: anywhere;
+}
+
+.home-page .dashboard-selected {
+    display: inline-block;
+    padding: 5px 10px;
+    background: #eff6ff;
+    color: #2563eb;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.home-page .score-bar {
+    background-color: #581c87;
+}
+
+.home-page .score-progress {
+    background-color: #2563eb;
+}
+
+/* Recent activity */
+
+.home-page .dashboard-activity-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.home-page .dashboard-activity-row:last-child {
+    border-bottom: none;
+}
+
+.home-page .activity-icon {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    flex-shrink: 0;
+}
+
+.home-page .activity-icon.red {
+    background: #fef2f2;
+    color: #dc2626;
+}
+
+.home-page .activity-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.home-page .activity-info strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.home-page .activity-info small {
+    display: block;
+    font-size: 12px;
+    color: #64748b;
+}
+
+.home-page .activity-date {
+    color: #64748b;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+/* Empty states */
+
+.home-page .dashboard-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 12px;
+    padding: 28px 15px;
+}
+
+.home-page .dashboard-empty > i {
+    font-size: 32px;
+    color: #94a3b8;
+    margin-bottom: 5px;
+}
+
+.home-page .dashboard-empty h3 {
+    font-size: 16px;
+}
+
+.home-page .dashboard-empty p {
+    color: #64748b;
+    font-size: 13px;
+    max-width: 380px;
+}
+
+.home-page .dashboard-empty .btn-small {
+    margin-top: 8px;
+}
+
+.home-page .dashboard-error {
+    padding: 14px 18px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    color: #b91c1c;
+    margin-bottom: 22px;
+    font-size: 14px;
+}
+
+/* Keyboard accessibility */
+
+.home-page a:focus-visible,
+.home-page button:focus-visible,
+.home-page select:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 3px;
+}
+
+/* Responsive dashboard */
+
+@media (max-width: 1200px) {
+    .home-page .dashboard-quick-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 650px) {
+    .home-page .dashboard-quick-actions {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .home-page .stat-card {
+        min-height: 100px;
+    }
+
+    .home-page .panel {
+        padding: 16px;
+    }
+
+    .home-page .team-logo {
+        width: 44px;
+        height: 44px;
+        font-size: 18px;
+    }
+
+    .home-page .team-row {
+        padding: 12px;
+    }
+
+    .home-page .welcome-section h1 {
+        font-size: 24px;
+    }
+
+    .home-page .matchup-team h2 {
+        font-size: 24px;
+    }
+}
