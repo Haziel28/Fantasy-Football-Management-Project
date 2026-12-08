@@ -45,6 +45,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     }
 }
 
+// Finalize a week (league creator only)
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_POST['finalize_week'])) {
+
+    $submittedLeague = filter_var(
+        $_POST['league_id'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    $finalWeek = filter_var(
+        $_POST['week'] ?? '',
+        FILTER_VALIDATE_INT
+    );
+
+    if (!csrf_valid()) {
+        $errors[] = "Invalid form submission.";
+    } elseif ($leagueId === 0) {
+        $errors[] = "You must join a league first.";
+    } elseif ($submittedLeague !== $leagueId) {
+        $errors[] = "Your selected league has changed. Please try again.";
+    } elseif ($finalWeek === false || $finalWeek < 1 || $finalWeek > 18) {
+        $errors[] = "Invalid week.";
+    } else {
+        try {
+            finalize_week(db(), $leagueId, $userId, $seasonYear, $finalWeek);
+
+            header('Location: matchups.php?week=' . $finalWeek . '&finalized=1');
+            exit;
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            $errors[] = "Unable to finalize the week.";
+        } catch (RuntimeException $e) {
+            $errors[] = $e->getMessage();
+        }
+    }
+}
+
 $matchups = [];
 $hasSchedule = false;
 $isCreator = false;
@@ -53,7 +91,9 @@ if ($leagueId !== 0) {
     $matchups = league_matchups(db(), $leagueId, $week, $seasonYear);
     $hasSchedule = league_has_schedule(db(), $leagueId);
     $isCreator = is_league_creator(db(), $leagueId, $userId);
+    $nextToFinalize = last_completed_week(db(), $leagueId) + 1;
 }
+$nextToFinalize = $nextToFinalize ?? 1;
 ?>
 
 <!DOCTYPE html>
@@ -114,6 +154,14 @@ if ($leagueId !== 0) {
 
                 <div class="panel" role="status">
                     <p>Schedule created.</p>
+                </div>
+
+            <?php endif; ?>
+
+            <?php if (isset($_GET['finalized'])): ?>
+
+                <div class="panel" role="status">
+                    <p>Week finalized. Its rosters are now locked.</p>
                 </div>
 
             <?php endif; ?>
@@ -205,7 +253,37 @@ if ($leagueId !== 0) {
 
                 <p class="matchups-note">
                     Scores are the fantasy points of each team's starters.
+                    <?php if ($week < $nextToFinalize): ?>
+                        This week is final.
+                    <?php endif; ?>
                 </p>
+
+                <?php if ($isCreator && $matchups && $week === $nextToFinalize): ?>
+
+                    <form method="post">
+
+                        <input type="hidden"
+                               name="csrf"
+                               value="<?= e($csrf) ?>">
+
+                        <input type="hidden"
+                               name="league_id"
+                               value="<?= $leagueId ?>">
+
+                        <input type="hidden"
+                               name="week"
+                               value="<?= $week ?>">
+
+                        <button type="submit"
+                                name="finalize_week"
+                                class="btn-small primary"
+                                onclick="return confirm('Finalize Week <?= $week ?>? Rosters for this week will be locked.');">
+                            Finalize Week <?= $week ?>
+                        </button>
+
+                    </form>
+
+                <?php endif; ?>
 
                 <!-- Matchup Cards -->
                 <div class="matchups-grid">
