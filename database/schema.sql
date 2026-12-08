@@ -198,8 +198,10 @@ CREATE TABLE roster_slot (
     CONSTRAINT chk_slot_label
         CHECK (slot_label IN (
             'QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX',
+            'K', 'DEF',
             'BENCH1', 'BENCH2', 'BENCH3', 'BENCH4',
-            'BENCH5', 'BENCH6', 'BENCH7'
+            'BENCH5', 'BENCH6', 'BENCH7',
+            'IR'
         )),
 
     CONSTRAINT uq_roster_player_week
