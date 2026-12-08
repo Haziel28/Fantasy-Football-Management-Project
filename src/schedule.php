@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/roster.php';
+
 // Matchup schedule and weekly scoring.
 // Uses the Matchup, Team, Roster_Slot and Player_Game_Stat tables.
 
@@ -182,6 +184,94 @@ function generate_schedule(PDO $pdo, int $leagueId, int $userId, int $weeks = SC
                     'team_b_id' => $b
                 ]);
             }
+        }
+
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $e;
+    }
+}
+
+// Finalize a week: record each matchup's winner and lock the week's rosters.
+// League creator only, and only the next unfinished week, in order.
+function finalize_week(
+    PDO $pdo,
+    int $leagueId,
+    int $userId,
+    int $seasonYear,
+    int $week
+): void {
+    try {
+        $pdo->beginTransaction();
+
+        // Lock the league row so two finalizations cannot overlap
+        $stmt = $pdo->prepare("
+            SELECT user_id FROM league
+            WHERE league_id = :league_id
+            FOR UPDATE
+        ");
+        $stmt->execute(['league_id' => $leagueId]);
+
+        $creatorId = $stmt->fetchColumn();
+
+        if ($creatorId === false || (int) $creatorId !== $userId) {
+            throw new RuntimeException(
+                "Only the league creator can finalize a week."
+            );
+        }
+
+        $next = last_completed_week($pdo, $leagueId) + 1;
+
+        if ($week !== $next) {
+            throw new RuntimeException(
+                "Finalize weeks in order. The next week to finalize is Week $next."
+            );
+        }
+
+        $matchups = league_matchups($pdo, $leagueId, $week, $seasonYear);
+
+        if ($matchups === []) {
+            throw new RuntimeException("Week $week has no matchups.");
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM player_game_stat
+            WHERE season_year = :season_year
+                AND week_number = :week_number
+        ");
+        $stmt->execute([
+            'season_year' => $seasonYear,
+            'week_number' => $week
+        ]);
+
+        if ((int) $stmt->fetchColumn() === 0) {
+            throw new RuntimeException(
+                "No player stats have been imported for Week $week yet."
+            );
+        }
+
+        $update = $pdo->prepare("
+            UPDATE matchup
+            SET result = :result
+            WHERE matchup_number = :matchup_number
+                AND league_id = :league_id
+        ");
+
+        foreach ($matchups as $m) {
+            $a = (float) $m['team_a_score'];
+            $b = (float) $m['team_b_score'];
+
+            $update->execute([
+                'result' => $a > $b ? 'TEAM_A' : ($b > $a ? 'TEAM_B' : 'TIE'),
+                'matchup_number' => $m['matchup_number'],
+                'league_id' => $leagueId
+            ]);
         }
 
         $pdo->commit();

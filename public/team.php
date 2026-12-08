@@ -10,7 +10,12 @@ $leagueId = (int) $league['id'];
 $teamId = (int) $league['team_id'];
 $seasonYear = (int) $league['season'];
 
-$week = max(1, min(18, (int) ($_GET['week'] ?? 1)));
+$week = isset($_GET['week'])
+    ? max(1, min(18, (int) $_GET['week']))
+    : current_week(db(), $leagueId);
+
+// Rosters can be changed until a week is finalized
+$canEdit = $leagueId !== 0 && roster_week_editable(db(), $leagueId, $week);
 
 $starters = [];
 $bench = [];
@@ -42,8 +47,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['drop_player'])) {
     } elseif ($submittedLeague !== $leagueId) {
         $errors[] = "Your selected league has changed. Please try again.";
 
-    } elseif ($week !== 1) {
-        $errors[] = "Player drops are currently limited to Week 1.";
+    } elseif (!$canEdit) {
+        $errors[] = "This week is final, so its roster is locked.";
 
     } elseif ($playerId === false || $playerId <= 0) {
         $errors[] = "Invalid player.";
@@ -58,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['drop_player'])) {
                 $week
             );
 
-            header('Location: team.php?week=1&dropped=1');
+            header('Location: team.php?week=' . $week . '&dropped=1');
             exit;
 
         } catch (PDOException $e) {
@@ -83,14 +88,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['swap_players'])) {
         $errors[] = "You must join a league first.";
     } elseif ($submittedLeague !== $leagueId) {
         $errors[] = "Your selected league has changed. Please try again.";
-    } elseif ($week !== 1) {
-        $errors[] = "Lineup changes are currently limited to Week 1.";
+    } elseif (!$canEdit) {
+        $errors[] = "This week is final, so its lineup is locked.";
     } elseif (!is_string($fromSlot) || !is_string($toSlot)) {
         $errors[] = "Invalid roster slots.";
     } else {
         try {
             swap_players(db(), $leagueId, (int) $_SESSION['user_id'], $week, $fromSlot, $toSlot);
-            header('Location: team.php?week=1&swapped=1');
+            header('Location: team.php?week=' . $week . '&swapped=1');
             exit;
         } catch (PDOException $e) {
             error_log($e->getMessage());
@@ -120,23 +125,7 @@ if ($teamId !== 0) {
             AND s.week_number = r.week_number
         WHERE r.team_id = :team_id
             AND r.week_number = :week_number
-        ORDER BY
-            CASE r.slot_label
-                WHEN 'QB' THEN 1
-                WHEN 'RB1' THEN 2
-                WHEN 'RB2' THEN 3
-                WHEN 'WR1' THEN 4
-                WHEN 'WR2' THEN 5
-                WHEN 'TE' THEN 6
-                WHEN 'FLEX' THEN 7
-                WHEN 'BENCH1' THEN 8
-                WHEN 'BENCH2' THEN 9
-                WHEN 'BENCH3' THEN 10
-                WHEN 'BENCH4' THEN 11
-                WHEN 'BENCH5' THEN 12
-                WHEN 'BENCH6' THEN 13
-                WHEN 'BENCH7' THEN 14
-            END
+        ORDER BY " . slot_order_sql('r.slot_label') . "
     ");
 
     $stmt->execute([
@@ -165,7 +154,8 @@ if ($teamId !== 0) {
             $row['player_id']
         ];
 
-        if (str_starts_with($row['slot_label'], 'BENCH')) {
+        if (!is_starter_slot($row['slot_label'])) {
+            // Bench and IR
             $bench[] = $slot;
         } else {
             $starters[] = $slot;
@@ -181,7 +171,8 @@ function slot_row(
     int $leagueId,
     string $csrf,
     array $lineup,
-    array $slotNames
+    array $slotNames,
+    bool $canEdit
 ): void {
     [$label, $name, $pos, $nfl, $points, $playerId] = $slot;
     ?>
@@ -199,7 +190,7 @@ function slot_row(
             <td class="num">-</td>
 
             <td class="action">
-                <?php if ($week === 1): ?>
+                <?php if ($canEdit): ?>
                     <a href="players.php?status=available"
                        class="btn-small primary">
                         Add player
@@ -231,7 +222,7 @@ function slot_row(
 
             <td class="action">
 
-                <?php if ($week === 1): ?>
+                <?php if ($canEdit): ?>
 
                     <?php $targets = swap_targets($label, $lineup); ?>
 
@@ -426,7 +417,7 @@ function slot_row(
                                 <?= count(array_filter(
                                     $starters,
                                     fn($slot) => $slot[5] !== null
-                                )) ?>/7 players
+                                )) ?>/<?= count(array_filter(all_slot_labels(), 'is_starter_slot')) ?> players
                             </p>
 
                         </div>
@@ -448,7 +439,7 @@ function slot_row(
                                 <tbody>
 
                                     <?php foreach ($starters as $slot): ?>
-                                        <?php slot_row($slot, $week, $leagueId, $csrf, $lineup, $slotNames); ?>
+                                        <?php slot_row($slot, $week, $leagueId, $csrf, $lineup, $slotNames, $canEdit); ?>
                                     <?php endforeach; ?>
 
                                 </tbody>
@@ -463,13 +454,13 @@ function slot_row(
 
                         <div class="panel-header">
 
-                            <h2>Bench</h2>
+                            <h2>Bench &amp; IR</h2>
 
                             <p class="panel-total">
                                 <?= count(array_filter(
                                     $bench,
                                     fn($slot) => $slot[5] !== null
-                                )) ?>/7 players
+                                )) ?>/<?= count($bench) ?> players
                             </p>
 
                         </div>
@@ -491,7 +482,7 @@ function slot_row(
                                 <tbody>
 
                                     <?php foreach ($bench as $slot): ?>
-                                        <?php slot_row($slot, $week, $leagueId, $csrf, $lineup, $slotNames); ?>
+                                        <?php slot_row($slot, $week, $leagueId, $csrf, $lineup, $slotNames, $canEdit); ?>
                                     <?php endforeach; ?>
 
                                 </tbody>

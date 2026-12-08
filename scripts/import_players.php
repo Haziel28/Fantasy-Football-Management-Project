@@ -24,7 +24,6 @@ try {
     $response = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlError = curl_error($ch);
-    curl_close($ch);
 
     if ($response === false || $httpCode !== 200) {
         throw new RuntimeException(
@@ -72,7 +71,7 @@ try {
 
     $stmt = $pdo->prepare($sql);
 
-    $allowedPositions = ['QB', 'RB', 'WR', 'TE', 'K'];
+    $allowedPositions = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
     $count = 0;
     $gsisCount = 0;
 
@@ -92,6 +91,21 @@ try {
         $name = $player['full_name'] ?? null;
         $name = is_string($name) ? trim($name) : '';
 
+        // Team defenses may have no full_name, so build one
+        // from the city and team name (e.g. "Atlanta Falcons")
+        if ($name === '' && $position === 'DEF') {
+            $first = is_string($player['first_name'] ?? null)
+                ? trim($player['first_name']) : '';
+            $last = is_string($player['last_name'] ?? null)
+                ? trim($player['last_name']) : '';
+
+            $name = trim("$first $last");
+
+            if ($name === '') {
+                $name = (string)$sleeperId . ' Defense';
+            }
+        }
+
         if ($name === '') {
             continue;
         }
@@ -109,6 +123,11 @@ try {
         }
 
         $team = $player['team'] ?? null;
+
+        // A team defense belongs to its own team
+        if ($position === 'DEF' && (!is_string($team) || $team === '')) {
+            $team = (string)$sleeperId;
+        }
 
         $team = is_string($team) && $team !== ''
             ? $team

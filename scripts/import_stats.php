@@ -31,7 +31,7 @@ try {
         throw new RuntimeException('Cannot open CSV file.');
     }
 
-    $headers = fgetcsv($file);
+    $headers = fgetcsv($file, null, ',', '"', '');
 
     if ($headers === false) {
         throw new RuntimeException('CSV file is empty.');
@@ -80,6 +80,42 @@ try {
     foreach ($playerStmt->fetchAll(PDO::FETCH_ASSOC) as $player) {
         $playerMap[$player['gsis_id']] = (int)$player['player_id'];
     }
+
+    // Sleeper does not give a GSIS ID for every player, so players without
+    // one are matched by name and position instead. Only unique matches are
+    // used. The GSIS ID is then saved so the next import matches directly.
+    $normalizeName = static function (string $name): string {
+        $name = strtolower($name);
+        $name = preg_replace('/[^a-z ]/', '', $name) ?? '';
+        $name = preg_replace('/\b(jr|sr|ii|iii|iv|v)\b/', '', $name) ?? '';
+        return preg_replace('/\s+/', '', $name) ?? '';
+    };
+
+    $nameMap = [];
+    $nameStmt = $pdo->query("
+        SELECT player_id, player_name, position
+        FROM player
+        WHERE gsis_id IS NULL
+    ");
+
+    foreach ($nameStmt->fetchAll(PDO::FETCH_ASSOC) as $player) {
+        $key = $normalizeName($player['player_name']) . '|' . $player['position'];
+
+        // Mark names shared by two players as ambiguous
+        $nameMap[$key] = array_key_exists($key, $nameMap)
+            ? false
+            : (int)$player['player_id'];
+    }
+
+    $linkStmt = $pdo->prepare("
+        UPDATE player
+        SET gsis_id = :gsis_id
+        WHERE player_id = :player_id
+            AND gsis_id IS NULL
+    ");
+
+    $linkedByName = 0;
+    $namePositions = ['QB', 'RB', 'WR', 'TE', 'K'];
 
     // Insert or update weekly statistics
     $sql = "
@@ -135,7 +171,7 @@ try {
 
     $pdo->beginTransaction();
 
-    while (($values = fgetcsv($file)) !== false) {
+    while (($values = fgetcsv($file, null, ',', '"', '')) !== false) {
         if (count($values) !== count($headers)) {
             $skipped++;
             continue;
@@ -149,6 +185,24 @@ try {
         }
 
         $gsisId = trim($row['player_id']);
+
+        if (!isset($playerMap[$gsisId])
+            && in_array($row['position'] ?? '', $namePositions, true)) {
+
+            $key = $normalizeName($row['player_display_name'] ?? '')
+                . '|' . $row['position'];
+
+            if (!empty($nameMap[$key])) {
+                $linkStmt->execute([
+                    ':gsis_id' => $gsisId,
+                    ':player_id' => $nameMap[$key]
+                ]);
+
+                $playerMap[$gsisId] = $nameMap[$key];
+                unset($nameMap[$key]);
+                $linkedByName++;
+            }
+        }
 
         if (!isset($playerMap[$gsisId])) {
             $unmatched++;
@@ -186,6 +240,7 @@ try {
     fclose($file);
 
     echo "Successfully imported $imported weekly stat records!" . PHP_EOL;
+    echo "Players matched by name: $linkedByName" . PHP_EOL;
     echo "Unmatched player records: $unmatched" . PHP_EOL;
     echo "Skipped records: $skipped" . PHP_EOL;
 
