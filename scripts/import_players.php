@@ -71,7 +71,7 @@ try {
 
     $stmt = $pdo->prepare($sql);
 
-    $allowedPositions = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
+    $allowedPositions = ['QB', 'RB', 'WR', 'TE'];
     $count = 0;
     $gsisCount = 0;
 
@@ -91,21 +91,6 @@ try {
         $name = $player['full_name'] ?? null;
         $name = is_string($name) ? trim($name) : '';
 
-        // Team defenses may have no full_name, so build one
-        // from the city and team name (e.g. "Atlanta Falcons")
-        if ($name === '' && $position === 'DEF') {
-            $first = is_string($player['first_name'] ?? null)
-                ? trim($player['first_name']) : '';
-            $last = is_string($player['last_name'] ?? null)
-                ? trim($player['last_name']) : '';
-
-            $name = trim("$first $last");
-
-            if ($name === '') {
-                $name = (string)$sleeperId . ' Defense';
-            }
-        }
-
         if ($name === '') {
             continue;
         }
@@ -123,11 +108,6 @@ try {
         }
 
         $team = $player['team'] ?? null;
-
-        // A team defense belongs to its own team
-        if ($position === 'DEF' && (!is_string($team) || $team === '')) {
-            $team = (string)$sleeperId;
-        }
 
         $team = is_string($team) && $team !== ''
             ? $team

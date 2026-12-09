@@ -23,6 +23,37 @@ if (!is_string($filter) || !array_key_exists($filter, $validFilters)) {
     $filter = 'all';
 }
 
+// Position filter
+$validPositions = ['QB', 'RB', 'WR', 'TE'];
+
+$posFilter = $_GET['position'] ?? 'all';
+
+if (!is_string($posFilter) || !in_array($posFilter, $validPositions, true)) {
+    $posFilter = 'all';
+}
+
+// NFL team filter (the choices come from the players in the database)
+$nflTeams = db()->query("
+    SELECT DISTINCT nfl_team
+    FROM player
+    WHERE nfl_team IS NOT NULL
+        AND sleeper_player_id IS NOT NULL
+    ORDER BY nfl_team
+")->fetchAll(PDO::FETCH_COLUMN);
+
+$teamFilter = $_GET['team'] ?? 'all';
+
+if (!is_string($teamFilter) || !in_array($teamFilter, $nflTeams, true)) {
+    $teamFilter = 'all';
+}
+
+// Query string that keeps every filter (used by links and forms)
+$filterQuery = http_build_query([
+    'status' => $filter,
+    'position' => $posFilter,
+    'team' => $teamFilter
+]);
+
 // Handle player additions
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && isset($_POST['add_player'])) {
@@ -55,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
                 $week
             );
 
-            header('Location: players.php?added=1&status=' . urlencode($filter));
+            header('Location: players.php?added=1&' . $filterQuery);
             exit;
 
         } catch (PDOException $e) {
@@ -96,13 +127,19 @@ $stmt = db()->prepare("
             AND r.player_id IS NOT NULL
     ) o ON p.player_id = o.player_id
     WHERE p.sleeper_player_id IS NOT NULL
+        AND (:position_all = 1 OR p.position = :position)
+        AND (:team_all = 1 OR p.nfl_team = :nfl_team)
     ORDER BY season_points DESC, p.player_name
 ");
 
 $stmt->execute([
     'season_year' => $seasonYear,
     'league_id' => $leagueId,
-    'week_number' => $week
+    'week_number' => $week,
+    'position_all' => $posFilter === 'all' ? 1 : 0,
+    'position' => $posFilter === 'all' ? '' : $posFilter,
+    'team_all' => $teamFilter === 'all' ? 1 : 0,
+    'nfl_team' => $teamFilter === 'all' ? '' : $teamFilter
 ]);
 
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -164,13 +201,19 @@ $csrf = csrf_token();
 
                 <div class="team-controls">
 
-                    <?php league_select(['status' => $filter]); ?>
+                    <?php league_select([
+                        'status' => $filter,
+                        'position' => $posFilter,
+                        'team' => $teamFilter
+                    ]); ?>
 
-                    <form method="get">
+                    <form method="get"
+                          style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+
                         <select
                             class="team-select"
                             name="status"
-                            aria-label="Filter players"
+                            aria-label="Filter by availability"
                             onchange="this.form.submit()">
 
                             <?php foreach ($validFilters as $value => $label): ?>
@@ -186,6 +229,60 @@ $csrf = csrf_token();
                             <?php endforeach; ?>
 
                         </select>
+
+                        <select
+                            class="team-select"
+                            name="position"
+                            aria-label="Filter by position"
+                            onchange="this.form.submit()">
+
+                            <option value="all"
+                                <?= $posFilter === 'all' ? 'selected' : '' ?>>
+                                All positions
+                            </option>
+
+                            <?php foreach ($validPositions as $position): ?>
+
+                                <option
+                                    value="<?= htmlspecialchars($position) ?>"
+                                    <?= $position === $posFilter ? 'selected' : '' ?>>
+
+                                    <?= htmlspecialchars($position) ?>
+
+                                </option>
+
+                            <?php endforeach; ?>
+
+                        </select>
+
+                        <select
+                            class="team-select"
+                            name="team"
+                            aria-label="Filter by NFL team"
+                            onchange="this.form.submit()">
+
+                            <option value="all"
+                                <?= $teamFilter === 'all' ? 'selected' : '' ?>>
+                                All NFL teams
+                            </option>
+
+                            <?php foreach ($nflTeams as $nflTeam): ?>
+
+                                <option
+                                    value="<?= htmlspecialchars($nflTeam) ?>"
+                                    <?= $nflTeam === $teamFilter ? 'selected' : '' ?>>
+
+                                    <?= htmlspecialchars($nflTeam === 'FA' ? 'FA (free agents)' : $nflTeam) ?>
+
+                                </option>
+
+                            <?php endforeach; ?>
+
+                        </select>
+
+                        <?php if ($filter !== 'all' || $posFilter !== 'all' || $teamFilter !== 'all'): ?>
+                            <a href="players.php" class="btn-small">Clear filters</a>
+                        <?php endif; ?>
 
                         <noscript>
                             <button type="submit" class="btn-small">
@@ -229,7 +326,11 @@ $csrf = csrf_token();
 
                     <div class="panel-header">
 
-                        <h2><?= htmlspecialchars($validFilters[$filter]) ?></h2>
+                        <h2>
+                            <?= htmlspecialchars($validFilters[$filter]) ?>
+                            <?= $posFilter !== 'all' ? ' &middot; ' . htmlspecialchars($posFilter) : '' ?>
+                            <?= $teamFilter !== 'all' ? ' &middot; ' . htmlspecialchars($teamFilter) : '' ?>
+                        </h2>
 
                         <p class="panel-total">
                             <?= htmlspecialchars($league['name']) ?> &middot;
@@ -299,7 +400,7 @@ $csrf = csrf_token();
                                             <?php if ($owner === null && $leagueId !== 0): ?>
 
                                                 <form method="POST"
-                                                      action="players.php?status=<?= urlencode($filter) ?>">
+                                                      action="players.php?<?= htmlspecialchars($filterQuery) ?>">
 
                                                     <input
                                                         type="hidden"

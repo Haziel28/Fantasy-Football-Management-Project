@@ -155,7 +155,7 @@ if ($teamId !== 0) {
         ];
 
         if (!is_starter_slot($row['slot_label'])) {
-            // Bench and IR
+            // Bench
             $bench[] = $slot;
         } else {
             $starters[] = $slot;
@@ -454,7 +454,7 @@ function slot_row(
 
                         <div class="panel-header">
 
-                            <h2>Bench &amp; IR</h2>
+                            <h2>Bench</h2>
 
                             <p class="panel-total">
                                 <?= count(array_filter(

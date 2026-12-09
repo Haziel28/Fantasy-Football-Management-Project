@@ -37,7 +37,6 @@ if ($leagueId !== 0) {
                 AND s.week_number = r.week_number
             WHERE r.player_id IS NOT NULL
                 AND r.slot_label NOT LIKE 'BENCH%'
-                AND r.slot_label <> 'IR'
             GROUP BY r.team_id, r.week_number
         ),
         games AS (

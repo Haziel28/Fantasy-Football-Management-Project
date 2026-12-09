@@ -115,7 +115,7 @@ try {
     ");
 
     $linkedByName = 0;
-    $namePositions = ['QB', 'RB', 'WR', 'TE', 'K'];
+    $namePositions = ['QB', 'RB', 'WR', 'TE'];
 
     // Insert or update weekly statistics
     $sql = "

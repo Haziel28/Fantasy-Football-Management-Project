@@ -44,11 +44,11 @@ function allowed_positions(string $slot): array
 
         $slot === 'TE' => ['TE'],
 
-        $slot === 'FLEX' => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'],
+        $slot === 'FLEX' => ['QB', 'RB', 'WR', 'TE'],
 
         str_starts_with($slot, 'BENCH')
             && in_array($slot, all_slot_labels(), true)
-            => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'],
+            => ['QB', 'RB', 'WR', 'TE'],
 
         default => []
     };

@@ -10,7 +10,7 @@ require_once __DIR__ . '/roster.php';
 const SCHEDULE_WEEKS = 14;
 
 // Matchups for one league and week, each with both teams' scores.
-// A team's score is the fantasy points of its starters (every slot except BENCH and IR).
+// A team's score is the fantasy points of its starters (every slot except BENCH).
 function league_matchups(PDO $pdo, int $leagueId, int $week, int $seasonYear): array
 {
     $stmt = $pdo->prepare("
@@ -26,7 +26,6 @@ function league_matchups(PDO $pdo, int $leagueId, int $week, int $seasonYear): a
             WHERE r.week_number = :score_week
                 AND r.player_id IS NOT NULL
                 AND r.slot_label NOT LIKE 'BENCH%'
-                AND r.slot_label <> 'IR'
             GROUP BY r.team_id
         )
         SELECT

@@ -53,7 +53,7 @@ CREATE TABLE player (
     gsis_id VARCHAR(20),
 
     CONSTRAINT chk_player_position
-        CHECK (position IN ('QB', 'RB', 'WR', 'TE', 'K', 'DEF')),
+        CHECK (position IN ('QB', 'RB', 'WR', 'TE')),
 
     CONSTRAINT chk_jersey_number
         CHECK (jersey_number BETWEEN 0 AND 99)
@@ -198,10 +198,8 @@ CREATE TABLE roster_slot (
     CONSTRAINT chk_slot_label
         CHECK (slot_label IN (
             'QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX',
-            'K', 'DEF',
             'BENCH1', 'BENCH2', 'BENCH3', 'BENCH4',
-            'BENCH5', 'BENCH6', 'BENCH7',
-            'IR'
+            'BENCH5', 'BENCH6', 'BENCH7'
         )),
 
     CONSTRAINT uq_roster_player_week
