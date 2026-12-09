@@ -31,6 +31,7 @@ function league_matchups(PDO $pdo, int $leagueId, int $week, int $seasonYear): a
         )
         SELECT
             m.matchup_number,
+            m.result,
             m.team_a_id,
             ta.team_name AS team_a_name,
             COALESCE(sa.points, 0) AS team_a_score,
@@ -125,6 +126,10 @@ function round_robin_pairs(array $teamIds, int $round): array
 // and only while the league has no matchups yet.
 function generate_schedule(PDO $pdo, int $leagueId, int $userId, int $weeks = SCHEDULE_WEEKS): void
 {
+
+    if ($weeks < 1 || $weeks > SCHEDULE_WEEKS) {
+    throw new RuntimeException("Invalid schedule length.");
+}
     try {
         $pdo->beginTransaction();
 
@@ -211,19 +216,27 @@ function finalize_week(
 
         // Lock the league row so two finalizations cannot overlap
         $stmt = $pdo->prepare("
-            SELECT user_id FROM league
+            SELECT user_id, season_year FROM league
             WHERE league_id = :league_id
             FOR UPDATE
         ");
         $stmt->execute(['league_id' => $leagueId]);
 
-        $creatorId = $stmt->fetchColumn();
+        $league = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($creatorId === false || (int) $creatorId !== $userId) {
+        if (!$league || (int) $league['user_id'] !== $userId) {
             throw new RuntimeException(
                 "Only the league creator can finalize a week."
             );
         }
+
+        if ((int) $league['season_year'] !== $seasonYear) {
+        throw new RuntimeException("Invalid league season.");
+        }
+
+        if ($week < 1 || $week > SCHEDULE_WEEKS) {
+        throw new RuntimeException("Invalid matchup week.");
+    }
 
         $next = last_completed_week($pdo, $leagueId) + 1;
 

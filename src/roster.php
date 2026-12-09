@@ -6,25 +6,18 @@ require_once __DIR__ . '/lineup_rules.php';
 // Initialize weekly roster slots
 function initialize_roster(PDO $pdo, int $teamId): void
 {
+    $labels = all_slot_labels();
+    $values = implode(', ', array_fill(0, count($labels), '(CAST(? AS varchar))'));
+
     $stmt = $pdo->prepare("
-        INSERT INTO roster_slot (
-            team_id, week_number, slot_label, player_id
-        )
-        SELECT :team_id, w.week_number, s.slot_label, NULL
+        INSERT INTO roster_slot (team_id, week_number, slot_label, player_id)
+        SELECT ?, w.week_number, s.slot_label, NULL
         FROM generate_series(1, 18) AS w(week_number)
-        CROSS JOIN (
-            VALUES
-                ('QB'), ('RB1'), ('RB2'),
-                ('WR1'), ('WR2'), ('TE'), ('FLEX'),
-                ('BENCH1'), ('BENCH2'), ('BENCH3'),
-                ('BENCH4'), ('BENCH5'), ('BENCH6'),
-                ('BENCH7'), ('K'), ('DEF'), ('IR')
-        ) AS s(slot_label)
-        ON CONFLICT (team_id, week_number, slot_label)
-        DO NOTHING
+        CROSS JOIN (VALUES $values) AS s(slot_label)
+        ON CONFLICT (team_id, week_number, slot_label) DO NOTHING
     ");
 
-    $stmt->execute(['team_id' => $teamId]);
+    $stmt->execute(array_merge([$teamId], $labels));
 }
 
 // Validate the selected week
@@ -266,7 +259,6 @@ function empty_roster_slots(
         WHERE team_id = :team_id
             AND week_number = :week_number
             AND player_id IS NULL
-            AND slot_label <> 'IR'
         ORDER BY
             CASE
                 WHEN slot_label LIKE 'BENCH%' THEN 3

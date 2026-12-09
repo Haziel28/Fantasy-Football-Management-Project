@@ -1,26 +1,24 @@
 <?php
 declare(strict_types=1);
 
-// Return all 17 roster slots, in display order
+// Return all 14 roster slots in display order
 function all_slot_labels(): array
 {
     return [
-        'QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX', 'K', 'DEF',
+        'QB', 'RB1', 'RB2', 'WR1', 'WR2', 'TE', 'FLEX',
         'BENCH1', 'BENCH2', 'BENCH3', 'BENCH4',
-        'BENCH5', 'BENCH6', 'BENCH7',
-        'IR'
+        'BENCH5', 'BENCH6', 'BENCH7'
     ];
 }
 
-// Determine whether a slot is a starting position (not bench, not IR)
+// Determine whether a slot is a starting position
 function is_starter_slot(string $slot): bool
 {
     return in_array($slot, all_slot_labels(), true)
-        && !str_starts_with($slot, 'BENCH')
-        && $slot !== 'IR';
+        && !str_starts_with($slot, 'BENCH');
 }
 
-// SQL CASE expression that sorts slot labels in display order
+// Sort roster slots in display order
 function slot_order_sql(string $column = 'slot_label'): string
 {
     $sql = "CASE $column";
@@ -46,14 +44,8 @@ function allowed_positions(string $slot): array
 
         $slot === 'TE' => ['TE'],
 
-        $slot === 'FLEX' => ['QB', 'RB', 'WR', 'TE'],
+        $slot === 'FLEX' => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'],
 
-        $slot === 'K' => ['K'],
-
-        $slot === 'DEF' => ['DEF'],
-
-        // Bench and IR accept any position
-        $slot === 'IR',
         str_starts_with($slot, 'BENCH')
             && in_array($slot, all_slot_labels(), true)
             => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'],

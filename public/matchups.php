@@ -10,7 +10,7 @@ $teamId = (int) $league['team_id'];
 $seasonYear = (int) $league['season'];
 $userId = (int) $_SESSION['user_id'];
 
-$week = max(1, min(18, (int) ($_GET['week'] ?? 1)));
+$week = max(1, min(SCHEDULE_WEEKS, (int) ($_GET['week'] ?? 1)));
 $errors = [];
 $csrf = csrf_token();
 
@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         $errors[] = "You must join a league first.";
     } elseif ($submittedLeague !== $leagueId) {
         $errors[] = "Your selected league has changed. Please try again.";
-    } elseif ($finalWeek === false || $finalWeek < 1 || $finalWeek > 18) {
+    }  elseif ($finalWeek === false || $finalWeek < 1 || $finalWeek > SCHEDULE_WEEKS) {
         $errors[] = "Invalid week.";
     } else {
         try {
@@ -140,7 +140,7 @@ $nextToFinalize = $nextToFinalize ?? 1;
 
                         <span>Week <?= $week ?></span>
 
-                        <a href="?<?= http_build_query(['week' => min(18, $week + 1)]) ?>">
+                        <a href="?<?= http_build_query(['week' => min(SCHEDULE_WEEKS, $week + 1)]) ?>">
                             <i class="fa-solid fa-chevron-right"></i>
                         </a>
 
@@ -341,7 +341,29 @@ $nextToFinalize = $nextToFinalize ?? 1;
                                 </strong>
 
                             </div>
+                                    <p class="matchup-status">
 
+                            <?php if ($matchup['result'] === 'TEAM_A'): ?>
+
+                            <i class="fa-solid fa-trophy"></i>
+                            <?= e($matchup['team_a_name']) ?> wins
+
+                            <?php elseif ($matchup['result'] === 'TEAM_B'): ?>
+
+                            <i class="fa-solid fa-trophy"></i>
+                            <?= e($matchup['team_b_name']) ?> wins
+
+                            <?php elseif ($matchup['result'] === 'TIE'): ?>
+
+                            Final Result: Tie
+
+                            <?php else: ?>
+
+                            Score Preview · Not Finalized
+
+                            <?php endif; ?>
+
+</p>
                         </article>
 
                     <?php endforeach; ?>
