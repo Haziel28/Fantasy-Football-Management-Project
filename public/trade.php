@@ -8,7 +8,7 @@ $league = current_league();
 $leagueId = (int) $league['id'];
 $myTeamId = (int) $league['team_id'];
 
-$week = 1;
+$week = $leagueId !== 0 ? current_week(db(), $leagueId) : 1;
 $errors = [];
 $csrf = csrf_token();
 
