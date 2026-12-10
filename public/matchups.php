@@ -252,7 +252,7 @@ $nextToFinalize = $nextToFinalize ?? 1;
                 </div>
 
                 <p class="matchups-note">
-                    Scores are the fantasy points of each team's starters.
+                    Scores are the fantasy points of each team's starters. Until a week is finalized you only see your own score; everyone's scores and the winner appear once it is.
                     <?php if ($week < $nextToFinalize): ?>
                         This week is final.
                     <?php endif; ?>
@@ -297,6 +297,11 @@ $nextToFinalize = $nextToFinalize ?? 1;
                         <?php
                         $isMine = (int) $matchup['team_a_id'] === $teamId
                             || (int) $matchup['team_b_id'] === $teamId;
+
+                        // Until the week is final, only your own score shows
+                        $isFinal = $matchup['result'] !== null;
+                        $showA = $isFinal || (int) $matchup['team_a_id'] === $teamId;
+                        $showB = $isFinal || (int) $matchup['team_b_id'] === $teamId;
                         ?>
 
                         <article class="matchup-card<?= $isMine ? ' my-matchup' : '' ?>">
@@ -324,7 +329,7 @@ $nextToFinalize = $nextToFinalize ?? 1;
                                 </span>
 
                                 <strong>
-                                    <?= number_format((float) $matchup['team_a_score'], 1) ?>
+                                    <?= $showA ? number_format((float) $matchup['team_a_score'], 1) : '&mdash;' ?>
                                 </strong>
 
                             </div>
@@ -337,7 +342,7 @@ $nextToFinalize = $nextToFinalize ?? 1;
                                 </span>
 
                                 <strong>
-                                    <?= number_format((float) $matchup['team_b_score'], 1) ?>
+                                    <?= $showB ? number_format((float) $matchup['team_b_score'], 1) : '&mdash;' ?>
                                 </strong>
 
                             </div>
@@ -359,7 +364,7 @@ $nextToFinalize = $nextToFinalize ?? 1;
 
                             <?php else: ?>
 
-                            Score Preview · Not Finalized
+                            Scores and winner shown once the week is finalized
 
                             <?php endif; ?>
 

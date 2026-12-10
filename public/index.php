@@ -523,6 +523,9 @@ if ($leagueId !== 0 && $teamId !== 0) {
                                 ? $matchup['team_b_name']
                                 : $matchup['team_a_name'];
 
+                            // Opponent points stay hidden until the week is final
+                            $isFinal = $matchup['result'] !== null;
+
                             $positiveMyScore = max(0, $myScore);
                             $positiveOpponentScore = max(0, $opponentScore);
 
@@ -561,26 +564,32 @@ if ($leagueId !== 0 && $teamId !== 0) {
                                     <h3><?= e($opponentName) ?></h3>
 
                                     <h2>
-                                        <?= number_format($opponentScore, 1) ?>
+                                        <?= $isFinal
+                                            ? number_format($opponentScore, 1)
+                                            : '&mdash;' ?>
                                     </h2>
 
-                                    <p>Opponent</p>
+                                    <p>
+                                        Opponent<?= $isFinal ? '' : ' (score hidden until finalized)' ?>
+                                    </p>
 
                                 </div>
 
                             </div>
 
-                            <div class="score-bar">
-                                <div class="score-progress"
-                                     style="width: <?= number_format($percentage, 2, '.', '') ?>%">
+                            <?php if ($isFinal): ?>
+                                <div class="score-bar">
+                                    <div class="score-progress"
+                                         style="width: <?= number_format($percentage, 2, '.', '') ?>%">
+                                    </div>
                                 </div>
-                            </div>
+                            <?php endif; ?>
 
                             <p class="matchup-status">
 
                                 <?php if ($matchup['result'] === null): ?>
 
-                                    Result not finalized
+                                    Opponent's score and the winner are shown once the week is finalized
 
                                 <?php elseif ($matchup['result'] === 'TIE'): ?>
 
