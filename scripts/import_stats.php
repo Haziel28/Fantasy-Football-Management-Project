@@ -30,7 +30,7 @@ try {
     if ($file === false) {
         throw new RuntimeException('Cannot open CSV file.');
     }
-
+    // read the column names of the file
     $headers = fgetcsv($file, null, ',', '"', '');
 
     if ($headers === false) {
@@ -170,7 +170,7 @@ try {
     $skipped = 0;
 
     $pdo->beginTransaction();
-
+    //Read each players statistics
     while (($values = fgetcsv($file, null, ',', '"', '')) !== false) {
         if (count($values) !== count($headers)) {
             $skipped++;
@@ -183,7 +183,7 @@ try {
             $skipped++;
             continue;
         }
-
+    // match the statistics to the correct player
         $gsisId = trim($row['player_id']);
 
         if (!isset($playerMap[$gsisId])

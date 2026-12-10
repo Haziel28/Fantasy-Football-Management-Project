@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     $leagueName = trim($_POST['league_name'] ?? '');
     $teamName = trim($_POST['team_name'] ?? '');
     $seasonYear = 2026;
+    // invite code variable
     $inviteCode = strtoupper(bin2hex(random_bytes(6)));
 
     if (!hash_equals($_SESSION['csrf_token'],
@@ -103,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
 // Join an existing league
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && isset($_POST['join_league'])) {
-
+    // normalize the invite code 
     $inviteCode = strtoupper(trim($_POST['invite_code'] ?? ''));
     $teamName = trim($_POST['team_name'] ?? '');
 
@@ -111,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         $_POST['csrf_token'] ?? '')) {
         $errors[] = "Invalid form submission.";
     }
-
+    // validate the invite code and team
     if (!preg_match('/^[A-F0-9]{12}$/', $inviteCode)) {
         $errors[] = "Enter a valid invitation code.";
     }
@@ -123,6 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     if (!$errors) {
         $pdo = db();
 
+        // search postgres for the league with the invite code 
         try {
             $pdo->beginTransaction();
 

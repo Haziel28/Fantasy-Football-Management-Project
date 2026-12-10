@@ -20,17 +20,17 @@ try {
         CURLOPT_TIMEOUT => 60,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
-
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
+    // retrieve the data
+    $response = curl_exec($ch); // execute the API request
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); // contains the returned data
+    $curlError = curl_error($ch); // allows us to check for errors
 
     if ($response === false || $httpCode !== 200) {
         throw new RuntimeException(
             "Sleeper API request failed: HTTP $httpCode $curlError"
         );
     }
-
+    // convert the JSON response into PHP data
     $players = json_decode(
         $response,
         true,
@@ -76,7 +76,7 @@ try {
     $gsisCount = 0;
 
     $pdo->beginTransaction();
-
+    // insert or update each player in the database
     foreach ($players as $sleeperId => $player) {
         if (!is_array($player)) {
             continue;
